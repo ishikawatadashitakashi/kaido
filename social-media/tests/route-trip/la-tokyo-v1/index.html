@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:NR;src:url(Newsreader-500.ttf);font-weight:500}
+@font-face{font-family:IT;src:url(InterTight-800.ttf);font-weight:800}
+@font-face{font-family:ITL;src:url(InterTight-300.ttf);font-weight:300}
+html,body{margin:0;background:#000}
+canvas{display:block}
+</style>
+<script src="data.js"></script>
+</head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+import * as THREE from './three.module.min.js';
+const W=1080,H=1920,FPS=30;
+const P=new URLSearchParams(location.search);
+const DRIVE_S=+(P.get('drive')||15), HOLD_S=0.6;
+window.TOTAL_FRAMES=Math.round((DRIVE_S+HOLD_S)*FPS);
+const PAPER='#F2F0EA',INK='#1A1918',BLUE='#2F5D8A',ORANGE='#C8642B',WATER='#D3DADD';
+const M=window.MAPDATA;
+const c=document.getElementById('c'),g=c.getContext('2d');
+// ---------- projection (web mercator, x in degrees-ish units) ----------
+const R2D=180/Math.PI;
+const mx=lon=>lon, my=lat=>R2D*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+function hav(a,b){const R=3958.8,r=Math.PI/180;const la1=a[1]*r,la2=b[1]*r,dl=(b[0]-a[0])*r;
+ const h=Math.sin((la2-la1)/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dl/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function path(rings,closed){const p=new Path2D();for(const r of rings){r.forEach((q,i)=>{const x=mx(q[0]),y=-my(q[1]);i?p.lineTo(x,y):p.moveTo(x,y)});if(closed)p.closePath();}return p;}
+const landP=new Path2D();for(const poly of M.land)landP.addPath(path(poly,true));
+const lakeP=new Path2D();for(const poly of M.lakes)lakeP.addPath(path(poly,true));
+const borderP=path(M.borders,false), stateP=path(M.states,false), roadP=path(M.roads,false);
+// ---------- route, resampled by miles ----------
+const raw=M.route;const cum=[0];for(let i=1;i<raw.length;i++)cum.push(cum[i-1]+hav(raw[i-1],raw[i]));
+const TOTAL=cum[cum.length-1];
+function at(mi){mi=Math.max(0,Math.min(TOTAL,mi));let lo=0,hi=cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;cum[m]<=mi?lo=m:hi=m;}
+ const f=(mi-cum[lo])/Math.max(1e-9,cum[hi]-cum[lo]);return[raw[lo][0]+(raw[hi][0]-raw[lo][0])*f,raw[lo][1]+(raw[hi][1]-raw[lo][1])*f];}
+const DENSE=[];for(let m=0;m<=TOTAL;m+=2)DENSE.push(at(m));DENSE.push(at(TOTAL));
+// ---------- timing ----------
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function milesAt(t){const u=Math.min(1,Math.max(0,t/DRIVE_S)),a=0.08;let s;
+ if(u<a)s=u*u/(2*a);else if(u>1-a)s=(1-a)-(1-u)*(1-u)/(2*a);else s=u-a/2;return TOTAL*s/(1-a);}
+function heading(mi){const a=at(mi-35),b=at(mi+35);const dx=mx(b[0])-mx(a[0]),dy=my(b[1])-my(a[1]);return Math.atan2(dy,dx);}
+// px per mile over the trip
+function pxPerMile(mi){const k=mi/TOTAL;const z0=1.7,z1=1.0,z2=1.9;
+ if(k<0.12)return z0+(z1-z0)*ease(k/0.12); if(k>0.86)return z1+(z2-z1)*ease((k-0.86)/0.14); return z1;}
+// ---------- car (three.js) ----------
+const CS=360;const cc=document.createElement('canvas');cc.width=CS;cc.height=CS;
+const rr=new THREE.WebGLRenderer({canvas:cc,alpha:true,antialias:true,preserveDrawingBuffer:true});rr.setPixelRatio(1);rr.setSize(CS,CS,false);
+const sc=new THREE.Scene();const cam=new THREE.OrthographicCamera(-46,46,46,-46,1,1000);
+cam.position.set(0,-120,180);cam.up.set(0,0,1);cam.lookAt(0,0,0);
+sc.add(new THREE.HemisphereLight(0xffffff,0x6b6660,1.6));const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-60,-80,160);sc.add(sun);
+const car=new THREE.Group();sc.add(car);
+const body=new THREE.MeshStandardMaterial({color:0x2a2b2e,roughness:.45,metalness:.3});
+const glass=new THREE.MeshStandardMaterial({color:0x9aa3a8,roughness:.15,metalness:.6});
+const tyre=new THREE.MeshStandardMaterial({color:0x111111,roughness:.9});
+const light=new THREE.MeshStandardMaterial({color:0xf2f0ea,emissive:0x777777});
+function box(w,l,h,m,x,y,z){const b=new THREE.Mesh(new THREE.BoxGeometry(l,w,h),m);b.position.set(x,y,z);car.add(b);return b;}
+// car points +x
+box(20,44,9,body,0,0,8);            // lower body
+const cab=box(17,22,8,glass,-3,0,16.5); // glass house
+box(16.4,20,1.6,body,-3,0,21);       // roof
+box(3,1,2.4,light,22.2,6,9);box(3,1,2.4,light,22.2,-6,9);
+for(const [x,y] of [[14,10.5],[14,-10.5],[-14,10.5],[-14,-10.5]]){const w=new THREE.Mesh(new THREE.CylinderGeometry(4.6,4.6,4,18),tyre);w.position.set(x,y,4.6);car.add(w);}
+// soft contact shade
+
+// ---------- grain ----------
+const grains=[];for(let k=0;k<4;k++){const gc=document.createElement('canvas');gc.width=512;gc.height=512;const gx=gc.getContext('2d');const id=gx.createImageData(512,512);
+ for(let i=0;i<id.data.length;i+=4){const v=128+(Math.random()+Math.random()+Math.random()-1.5)*34;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255;}gx.putImageData(id,0,0);grains.push(gc);}
+let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
+// ---------- caption ----------
+const CAP=[[['Driving from',INK]],[['Los Angeles',BLUE],[' to',INK]],[['Tokyo',ORANGE],[' by car.',INK]]];
+function caption(){g.save();g.font='500 108px NR';g.textBaseline='alphabetic';let y=340;
+ for(const line of CAP){const w=line.reduce((s,[t])=>s+g.measureText(t).width,0);let x=490-w/2;for(const[t,col]of line){g.fillStyle=col;g.fillText(t,x,y);x+=g.measureText(t).width;}y+=120;}g.restore();}
+// ---------- frame ----------
+const CARX=490,CARY=1060;
+function frame(f){
+ const t=f/FPS;const mi=milesAt(t);const pos=at(mi);
+ const ppm=pxPerMile(mi);const scale=ppm*69.0*Math.cos(pos[1]*Math.PI/180); // px per mercator degree
+ const ox=CARX-mx(pos[0])*scale, oy=CARY+my(pos[1])*scale;
+ g.setTransform(1,0,0,1,0,0);g.fillStyle=WATER;g.fillRect(0,0,W,H);
+ g.setTransform(scale,0,0,scale,ox,oy);
+ g.fillStyle=PAPER;g.fill(landP,'evenodd');g.fillStyle=WATER;g.fill(lakeP,'evenodd');
+ g.lineJoin='round';g.lineCap='round';
+ g.strokeStyle='rgba(26,25,24,.10)';g.lineWidth=2.2/scale;g.stroke(roadP);
+ g.setLineDash([6/scale,6/scale]);g.strokeStyle='rgba(26,25,24,.22)';g.lineWidth=2/scale;g.stroke(stateP);
+ g.setLineDash([14/scale,7/scale]);g.strokeStyle='rgba(26,25,24,.40)';g.lineWidth=2.6/scale;g.stroke(borderP);g.setLineDash([]);
+ g.strokeStyle='rgba(26,25,24,.25)';g.lineWidth=1.4/scale;g.stroke(landP);
+ // route so far
+ const n=Math.floor(mi/2);g.beginPath();for(let i=0;i<=n&&i<DENSE.length;i++){const q=DENSE[i];i?g.lineTo(mx(q[0]),-my(q[1])):g.moveTo(mx(q[0]),-my(q[1]));}g.lineTo(mx(pos[0]),-my(pos[1]));
+ g.strokeStyle=ORANGE;g.lineWidth=11/scale;g.stroke();
+ // city labels
+ g.setTransform(1,0,0,1,0,0);g.font='300 30px ITL';const boxes=[[CARX-120,CARY-90,240,220]];
+ for(const[nm,lo,la,rk]of M.cities){const x=ox+mx(lo)*scale,y=oy-my(la)*scale;if(x<-50||y<520||y>H)continue;
+  if(rk>3&&ppm<1)continue;const bw=g.measureText(nm).width+24,bb=[x-8,y-22,bw,40];if(x+bw>W-6)continue;if(boxes.some(o=>bb[0]<o[0]+o[2]&&o[0]<bb[0]+bb[2]&&bb[1]<o[1]+o[3]&&o[1]<bb[1]+bb[3]))continue;boxes.push(bb);g.fillStyle=INK;g.beginPath();g.arc(x,y,5,0,7);g.fill();g.fillStyle='rgba(26,25,24,.7)';g.fillText(nm,x+13,y+10);}
+ // start/end pins
+ for(const q of[raw[0],raw[raw.length-1]]){const x=ox+mx(q[0])*scale,y=oy-my(q[1])*scale;g.fillStyle=ORANGE;g.beginPath();g.arc(x,y,12,0,7);g.fill();g.fillStyle=PAPER;g.beginPath();g.arc(x,y,5,0,7);g.fill();}
+ // car
+ {const rg=g.createRadialGradient(CARX,CARY+8,4,CARX,CARY+8,70);rg.addColorStop(0,'rgba(26,25,24,.28)');rg.addColorStop(1,'rgba(26,25,24,0)');g.fillStyle=rg;g.beginPath();g.ellipse(CARX,CARY+8,75,55,0,0,7);g.fill();}
+ const hd=heading(mi);car.rotation.z=hd;rr.render(sc,cam);g.drawImage(cc,CARX-CS/2,CARY-CS/2-6);
+ // mile counter
+ const label=Math.round(mi).toLocaleString('en-US')+' miles';g.font='800 34px IT';const lw=g.measureText(label).width;
+ const bx=CARX-lw/2-18,by=CARY+70;g.fillStyle=ORANGE;g.beginPath();g.roundRect(bx,by,lw+36,52,10);g.fill();g.fillStyle=PAPER;g.fillText(label,CARX-lw/2,by+38);
+ caption();
+ // grain
+ g.globalCompositeOperation='overlay';g.globalAlpha=.32;const gi=grains[f%4];const sx=-Math.floor(rnd()*512),sy=-Math.floor(rnd()*512);
+ for(let y=sy;y<H;y+=512)for(let x=sx;x<W;x+=512)g.drawImage(gi,x,y);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+}
+window.renderFrame=f=>{frame(f);return c.toDataURL('image/jpeg',0.93);};
+window.TOTAL_MILES=TOTAL;
+await document.fonts.load('500 92px NR');await document.fonts.load('800 34px IT');await document.fonts.load('300 30px ITL');
+window.READY=true;
+</script></body></html>
