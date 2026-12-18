@@ -105,7 +105,7 @@ if(V.cam==='tilt'){const MW=1700,MH=3600;const mc=document.createElement('canvas
 const grains=[];for(let k=0;k<4;k++){const gc=document.createElement('canvas');gc.width=512;gc.height=512;const gx=gc.getContext('2d');const id=gx.createImageData(512,512);for(let i=0;i<id.data.length;i+=4){const v=128+(Math.random()+Math.random()+Math.random()-1.5)*34;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255;}gx.putImageData(id,0,0);grains.push(gc);}
 let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
 // ---------------- map drawing into any ctx with a transform already set ----------------
-const statePaths={};if(REG&&V.counter==='states')for(const R of REG.regs)statePaths[R.n]=R.p;
+const statePaths={};if(REG&&V.counter==='states')for(const R of REG.regs){(statePaths[R.n]||(statePaths[R.n]=new Path2D())).addPath(R.p);}
 function drawMap(x,f,scale){
  x.fillStyle=T.land;x.fill(landP,'evenodd');x.fillStyle=T.water;x.fill(lakeP,'evenodd');
  if(V.counter==='states'){for(const n in stateFrames){const sf=stateFrames[n];if(f<sf)continue;const age=(f-sf)/FPS;x.fillStyle=BLUE;x.globalAlpha=age<.35?.95-(.95-.6)*(age/.35):.6;x.fill(statePaths[n],'evenodd');}x.globalAlpha=1;}
@@ -133,7 +133,7 @@ function drawRoute(x,mi,scale,lw){
 }
 function drawLabels(x,mat,f,px,pad){if(V.labelsOff)return;x.font=`300 ${px}px ITL`;const boxes=pad.slice();const s=px/30;
  for(const[nm,lo,la,rk]of M.cities){const p=mat.transformPoint(new DOMPoint(lo,-my(la)));const X=p.x,Y=p.y;if(X<-50||Y<pad.ymin||Y>x.canvas.height)continue;
-  const bw=x.measureText(nm).width+24*s,bb=[X-8*s,Y-22*s,bw,40*s];if(X+bw>x.canvas.width-6)continue;if(boxes.some(o=>bb[0]<o[0]+o[2]&&o[0]<bb[0]+bb[2]&&bb[1]<o[1]+o[3]&&o[1]<bb[1]+bb[3]))continue;boxes.push(bb);
+  const bw=x.measureText(nm).width+24*s,bb=[X-8*s,Y-22*s,bw,40*s];if(X+bw>(pad.xmax||x.canvas.width-6)||X<(pad.xmin||0))continue;if(boxes.some(o=>bb[0]<o[0]+o[2]&&o[0]<bb[0]+bb[2]&&bb[1]<o[1]+o[3]&&o[1]<bb[1]+bb[3]))continue;boxes.push(bb);
   x.fillStyle=T.dot;x.beginPath();x.arc(X,Y,5*s,0,7);x.fill();x.fillStyle=T.label;x.fillText(nm,X+13*s,Y+10*s);}}
 function pins(x,mat){for(const q of[raw[0],raw[raw.length-1]]){const p=mat.transformPoint(new DOMPoint(q[0],-my(q[1])));x.fillStyle=V.line;x.beginPath();x.arc(p.x,p.y,12,0,7);x.fill();x.fillStyle=T===DARK?'#22211F':PAPER;x.beginPath();x.arc(p.x,p.y,5,0,7);x.fill();}}
 function shade(x,X,Y,r){const rg=x.createRadialGradient(X,Y+8,4,X,Y+8,r);rg.addColorStop(0,'rgba(0,0,0,.28)');rg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=rg;x.beginPath();x.ellipse(X,Y+8,r*1.07,r*.78,0,0,7);x.fill();}
@@ -156,7 +156,7 @@ function frame(f){
   const CXm=R.MW/2,CYm=R.MH*0.72;x.setTransform(1,0,0,1,0,0);x.fillStyle=T.water;x.fillRect(0,0,R.MW,R.MH);
   // heading-up for the tilt too, smoothed
   const rot=headingAt(mi,60)-Math.PI/2;x.translate(CXm,CYm);x.rotate(rot);x.scale(scale,scale);x.translate(-pos[0],my(pos[1]));
-  drawMap(x,f,scale);drawRoute(x,mi,scale,16);const mat=x.getTransform();x.setTransform(1,0,0,1,0,0);drawLabels(x,mat,f,V.labelPx||40,Object.assign([[CXm-160,CYm-140,320,300]],{ymin:0}));pins(x,mat);shade(x,CXm,CYm,90);
+  drawMap(x,f,scale);drawRoute(x,mi,scale,16);const mat=x.getTransform();x.setTransform(1,0,0,1,0,0);drawLabels(x,mat,f,V.labelPx||40,Object.assign([[CXm-160,CYm-140,320,300]],{ymin:0,xmin:CXm-470,xmax:CXm+400}));pins(x,mat);shade(x,CXm,CYm,90);
   R.tex.needsUpdate=true;const cy=R.MH/2-CYm;R.car2.position.set(0,cy,0);R.car2.rotation.z=Math.PI/2;
   const tilt=56*Math.PI/180,dist=1500;R.pc.position.set(0,cy-dist*Math.sin(tilt),dist*Math.cos(tilt));R.pc.up.set(0,0,1);R.pc.lookAt(0,cy+260,0);
   R.tr.render(R.s2,R.pc);g.drawImage(R.tc,0,0);
