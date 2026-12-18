@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:NR;src:url(Newsreader-500.ttf);font-weight:500}
+@font-face{font-family:IT;src:url(InterTight-800.ttf);font-weight:800}
+@font-face{font-family:ITL;src:url(InterTight-300.ttf);font-weight:300}
+html,body{margin:0;background:#000}canvas{display:block}
+</style>
+<script>
+const VARIANT=new URLSearchParams(location.search).get('v')||'pan-am';
+document.write('<script src="data-'+VARIANT+'.js"><\/script>');
+</script>
+</head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+import * as THREE from './three.module.min.js';
+const W=1080,H=1920,FPS=30;
+const PAPER='#F2F0EA',INK='#1A1918',BLUE='#2F5D8A',ORANGE='#C8642B',GREEN='#4E8A5A';
+const LIGHT={water:'#D3DADD',land:PAPER,ink:'26,25,24',label:'rgba(26,25,24,.72)',dot:INK,road:.10,state:.22,border:.40,coast:.25,grain:.32,text:INK};
+const DARK={water:'#121314',land:'#22211F',ink:'242,240,234',label:'rgba(242,240,234,.62)',dot:'#F2F0EA',road:.07,state:.16,border:.30,coast:.22,grain:.20,text:PAPER};
+// ---------------- variants ----------------
+const VARS={
+ 'pan-am':{theme:LIGHT,cam:'follow',line:ORANGE,pill:ORANGE,counter:'miles',
+   cap:{font:'500 100px NR',lh:112,y:330,lines:[[['Driving from',0]],[['Alaska',BLUE],[' to',0]],[['Argentina',ORANGE],[' by car.',0]]]},
+   timeline:[[7703,6.4,'in'],[7703,1.0,'hold'],[7782,1.6,'lin'],['end',6.0,'out']],
+   zoom:[[0,1.5],[1.2,1.15],[6.0,1.15],[6.8,3.2],[8.6,3.2],[9.6,1.0],[13.5,1.0],[15,1.5]]},
+ '48-states':{theme:DARK,cam:'static',center:[-97,37.8],ppm:0.315,carScale:0.62,line:ORANGE,pill:ORANGE,counter:'states',
+   cap:{font:'500 96px NR',lh:108,y:330,lines:[[['Driving through',0]],[['all 48 states',ORANGE]],[['in one trip.',0]]]},
+   timeline:[['end',15,'inout']],labelsOff:true},
+ 'route-66':{theme:LIGHT,cam:'tilt',line:GREEN,pill:GREEN,counter:'miles',labelPx:34,
+   cap:{font:'500 104px NR',lh:116,y:340,lines:[[['Route 66',GREEN],[' in',0]],[['15 seconds.',0]]]},
+   timeline:[['end',15,'inout']],zoom:[[0,3.6],[1.5,2.6],[13,2.6],[15,3.6]]},
+ 'tokyo-london':{theme:LIGHT,cam:'headup',line:ORANGE,pill:INK,counter:'country',
+   cap:{font:'800 88px IT',lh:100,y:330,lines:[[['Driving from',0]],[['Tokyo',ORANGE],[' to',0]],[['London',BLUE],[' by car',0]]]},
+   timeline:[['end',15,'inout']],zoom:[[0,1.6],[1.2,1.05],[13.5,1.05],[15,1.6]],punch:true},
+ '200k':{theme:LIGHT,cam:'static',center:[-97,37.8],ppm:0.315,carScale:0.62,line:BLUE,pill:BLUE,counter:'trips',labelsOff:true,
+   cap:{font:'500 92px NR',lh:104,y:330,lines:[[['200,000 miles',BLUE],[' is',0]],[['LA to New York',0]],[['73 times.',0]]]},
+   timeline:'exp'},
+};
+const V=VARS[VARIANT],T=V.theme,M=window.MAPDATA;
+const c=document.getElementById('c'),g=c.getContext('2d');
+// ---------------- geo ----------------
+const R2D=180/Math.PI,mx=l=>l,my=la=>R2D*Math.log(Math.tan(Math.PI/4+la*Math.PI/360));
+function hav(a,b){const R=3958.8,r=Math.PI/180;const la1=a[1]*r,la2=b[1]*r,dl=(b[0]-a[0])*r;const h=Math.sin((la2-la1)/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dl/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)));}
+function path(rings,closed){const p=new Path2D();for(const r of rings){r.forEach((q,i)=>{const x=q[0],y=-my(q[1]);i?p.lineTo(x,y):p.moveTo(x,y)});if(closed)p.closePath();}return p;}
+const landP=new Path2D();for(const poly of M.land)landP.addPath(path(poly,true));
+const lakeP=new Path2D();for(const poly of M.lakes)lakeP.addPath(path(poly,true));
+const borderP=path(M.borders,false),stateP=path(M.states,false),roadP=path(M.roads,false);
+// ---------------- route ----------------
+let raw=M.route;
+if(VARIANT==='200k'){ // spread each trip a little so the bundle thickens
+ const leg=Math.round((raw.length-1)/M.legs);let s=11;const rr=()=>((s=(s*16807)%2147483647)/2147483647);
+ raw=raw.map(p=>p.slice());for(let L=0;L<M.legs;L++){const dy=(rr()-.5)*0.9,dx=(rr()-.5)*0.6;for(let i=L*leg+(L?1:0);i<=Math.min(raw.length-1,(L+1)*leg);i++){const k=Math.min(1,Math.min(i-L*leg,(L+1)*leg-i)/40);raw[i][1]+=dy*k;raw[i][0]+=dx*k;}}
+}
+const cum=[0];for(let i=1;i<raw.length;i++)cum.push(cum[i-1]+hav(raw[i-1],raw[i]));
+const TOTAL=cum[cum.length-1];
+function at(mi){mi=Math.max(0,Math.min(TOTAL,mi));let lo=0,hi=cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;cum[m]<=mi?lo=m:hi=m;}const f=(mi-cum[lo])/Math.max(1e-9,cum[hi]-cum[lo]);return[raw[lo][0]+(raw[hi][0]-raw[lo][0])*f,raw[lo][1]+(raw[hi][1]-raw[lo][1])*f];}
+const STEP=VARIANT==='200k'?6:2;const DENSE=[];for(let m=0;m<=TOTAL;m+=STEP)DENSE.push(at(m));
+// ---------------- timing ----------------
+const sm=x=>x*x*(3-2*x);
+let DRIVE;let milesAt;
+if(V.timeline==='exp'){DRIVE=15;const k=4.3;milesAt=t=>{const u=Math.min(1,Math.max(0,t/DRIVE));return TOTAL*(Math.exp(k*u)-1)/(Math.exp(k)-1);};}
+else{const segs=[];let t0=0,m0=0;for(const[m,d,e]of V.timeline){const m1=m==='end'?TOTAL:m;segs.push([t0,t0+d,m0,m1,e]);t0+=d;m0=m1;}DRIVE=t0;
+ const ef={in:u=>u<.15?u*u/.3/(.925):(u-.075)/.925,out:u=>u>.85?1-(1-u)*(1-u)/.3/.925:u/.925,lin:u=>u,hold:u=>0,inout:u=>{const a=.08;let s=u<a?u*u/(2*a):u>1-a?(1-a)-(1-u)*(1-u)/(2*a):u-a/2;return s/(1-a);}};
+ milesAt=t=>{for(const[a,b,m0,m1,e]of segs){if(t<=b){const u=Math.max(0,(t-a)/(b-a));return m0+(m1-m0)*Math.min(1,ef[e](u));}}return TOTAL;};}
+const HOLD=0.6;window.TOTAL_FRAMES=Math.round((DRIVE+HOLD)*FPS);
+const FR=[];for(let f=0;f<window.TOTAL_FRAMES;f++)FR.push(milesAt(f/FPS));
+function zoomAt(t){const z=V.zoom;if(!z)return V.ppm;if(t<=z[0][0])return z[0][1];for(let i=1;i<z.length;i++)if(t<=z[i][0]){const u=sm((t-z[i-1][0])/(z[i][0]-z[i-1][0]));return z[i-1][1]+(z[i][1]-z[i-1][1])*u;}return z[z.length-1][1];}
+function headingAt(mi,span){const a=at(mi-span),b=at(mi+span);return Math.atan2(my(b[1])-my(a[1]),b[0]-a[0]);}
+// ---------------- regions (states / countries) ----------------
+function pip(pt,ring){let ins=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const[xi,yi]=ring[i],[xj,yj]=ring[j];if(((yi>pt[1])!==(yj>pt[1]))&&(pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi))ins=!ins;}return ins;}
+function regionIndex(list){const regs=list.map(([n,r])=>{let b=[1e9,1e9,-1e9,-1e9];for(const p of r[0]){b[0]=Math.min(b[0],p[0]);b[1]=Math.min(b[1],p[1]);b[2]=Math.max(b[2],p[0]);b[3]=Math.max(b[3],p[1]);}return{n,r,b,p:path(r,true)};});
+ const per=DENSE.map(pt=>{for(const R of regs){if(pt[0]<R.b[0]||pt[0]>R.b[2]||pt[1]<R.b[1]||pt[1]>R.b[3])continue;if(pip(pt,R.r[0])&&!R.r.slice(1).some(h=>pip(pt,h)))return R.n;}return null;});
+ return{regs,per};}
+let REG=null,first={},changes=[];
+if(V.counter==='states'){REG=regionIndex(M.statePolys);REG.per.forEach((n,i)=>{if(n&&!(n in first))first[n]=i;});}
+if(V.counter==='country'){REG=regionIndex(M.countryPolys);let last=null;REG.per.forEach((n,i)=>{if(n&&n!==last){if(last)changes.push(i*STEP);last=n;}});}
+const frameOfMile=mi=>{for(let f=0;f<FR.length;f++)if(FR[f]>=mi)return f;return FR.length;};
+const changeFrames=changes.map(frameOfMile);
+const stateFrames={};for(const n in first)stateFrames[n]=frameOfMile(first[n]*STEP);
+// ---------------- car ----------------
+function makeCar(){const car=new THREE.Group();
+ const body=new THREE.MeshStandardMaterial({color:T===DARK?0xd9d6cf:0x2a2b2e,roughness:.45,metalness:.3});
+ const glass=new THREE.MeshStandardMaterial({color:T===DARK?0x3a3d40:0x9aa3a8,roughness:.15,metalness:.6});
+ const tyre=new THREE.MeshStandardMaterial({color:0x111111,roughness:.9});const lt=new THREE.MeshStandardMaterial({color:0xf2f0ea,emissive:0x777777});
+ const box=(w,l,h,m,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(l,w,h),m);b.position.set(x,y,z);car.add(b);};
+ box(20,44,9,body,0,0,8);box(17,22,8,glass,-3,0,16.5);box(16.4,20,1.6,body,-3,0,21);box(3,1,2.4,lt,22.2,6,9);box(3,1,2.4,lt,22.2,-6,9);
+ for(const[x,y]of[[14,10.5],[14,-10.5],[-14,10.5],[-14,-10.5]]){const w=new THREE.Mesh(new THREE.CylinderGeometry(4.6,4.6,4,18),tyre);w.position.set(x,y,4.6);car.add(w);}
+ return car;}
+function lights(sc){sc.add(new THREE.HemisphereLight(0xffffff,0x6b6660,1.6));const s=new THREE.DirectionalLight(0xffffff,2.2);s.position.set(-60,-80,160);sc.add(s);}
+const CS=360;const cc=document.createElement('canvas');cc.width=CS;cc.height=CS;
+const rr=new THREE.WebGLRenderer({canvas:cc,alpha:true,antialias:true,preserveDrawingBuffer:true});rr.setPixelRatio(1);rr.setSize(CS,CS,false);
+const sc=new THREE.Scene();const ext=46/(V.carScale||1);const cam=new THREE.OrthographicCamera(-ext,ext,ext,-ext,1,1000);
+cam.position.set(0,-120,180);cam.up.set(0,0,1);cam.lookAt(0,0,0);lights(sc);const car=makeCar();sc.add(car);
+// tilt rig
+let TR=null;
+if(V.cam==='tilt'){const MW=1700,MH=3600;const mc=document.createElement('canvas');mc.width=MW;mc.height=MH;
+ const tc=document.createElement('canvas');tc.width=W;tc.height=H;const tr=new THREE.WebGLRenderer({canvas:tc,antialias:true,preserveDrawingBuffer:true});tr.setPixelRatio(1);tr.setSize(W,H,false);
+ const s2=new THREE.Scene();s2.background=new THREE.Color(T.water);s2.fog=new THREE.Fog(new THREE.Color(T.water),2200,3600);lights(s2);const tex=new THREE.CanvasTexture(mc);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
+ const plane=new THREE.Mesh(new THREE.PlaneGeometry(MW,MH),new THREE.MeshBasicMaterial({map:tex}));s2.add(plane);
+ const car2=makeCar();car2.scale.setScalar(3.2);const CYm=MH*0.18;car2.position.set(0,-MH/2+MH*0.82-MH/2+CYm*0,0);s2.add(car2);
+ const pc=new THREE.PerspectiveCamera(38,W/H,10,20000);
+ TR={MW,MH,mc,mx:mc.getContext('2d'),tr,tc,s2,tex,car2,pc};}
+// ---------------- grain ----------------
+const grains=[];for(let k=0;k<4;k++){const gc=document.createElement('canvas');gc.width=512;gc.height=512;const gx=gc.getContext('2d');const id=gx.createImageData(512,512);for(let i=0;i<id.data.length;i+=4){const v=128+(Math.random()+Math.random()+Math.random()-1.5)*34;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255;}gx.putImageData(id,0,0);grains.push(gc);}
+let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
+// ---------------- map drawing into any ctx with a transform already set ----------------
+const statePaths={};if(REG&&V.counter==='states')for(const R of REG.regs)statePaths[R.n]=R.p;
+function drawMap(x,f,scale){
+ x.fillStyle=T.land;x.fill(landP,'evenodd');x.fillStyle=T.water;x.fill(lakeP,'evenodd');
+ if(V.counter==='states'){for(const n in stateFrames){const sf=stateFrames[n];if(f<sf)continue;const age=(f-sf)/FPS;x.fillStyle=BLUE;x.globalAlpha=age<.35?.95-(.95-.6)*(age/.35):.6;x.fill(statePaths[n],'evenodd');}x.globalAlpha=1;}
+ x.lineJoin='round';x.lineCap='round';
+ x.strokeStyle=`rgba(${T.ink},${T.road})`;x.lineWidth=2.2/scale;x.stroke(roadP);
+ x.setLineDash([6/scale,6/scale]);x.strokeStyle=`rgba(${T.ink},${T.state})`;x.lineWidth=2/scale;x.stroke(stateP);
+ x.setLineDash([14/scale,7/scale]);x.strokeStyle=`rgba(${T.ink},${T.border})`;x.lineWidth=2.6/scale;x.stroke(borderP);x.setLineDash([]);
+ x.strokeStyle=`rgba(${T.ink},${T.coast})`;x.lineWidth=1.4/scale;x.stroke(landP);
+}
+function drawRoute(x,mi,scale,lw){
+ const gaps=(M.gaps||[]).map(([a,b,k])=>[a,b]);
+ x.strokeStyle=V.line;x.lineJoin='round';x.lineCap='round';
+ if(VARIANT==='200k'){ // each finished trip its own translucent stroke
+  const legN=Math.ceil(TOTAL/M.legMiles);const per=Math.round(M.legMiles/STEP);x.lineWidth=lw/scale;
+  for(let L=0;L<legN;L++){const i0=L*per,i1=Math.min(DENSE.length-1,(L+1)*per);const endI=Math.min(i1,Math.floor(mi/STEP));if(endI<i0)break;
+   x.beginPath();for(let i=i0;i<=endI;i++){const q=DENSE[i];i===i0?x.moveTo(q[0],-my(q[1])):x.lineTo(q[0],-my(q[1]));}if(endI<i1){const p=at(mi);x.lineTo(p[0],-my(p[1]));}
+   x.globalAlpha=endI<i1?1:.22;x.stroke();}
+  x.globalAlpha=1;return;}
+ // split into solid / dashed spans
+ const spans=[];let a=0;for(const[g0,g1]of gaps){spans.push([a,g0,0]);spans.push([g0,g1,1]);a=g1;}spans.push([a,TOTAL,0]);
+ for(const[s0,s1,dash]of spans){if(mi<=s0)break;const e=Math.min(mi,s1);x.beginPath();const p0=at(s0);x.moveTo(p0[0],-my(p0[1]));
+  for(let i=Math.ceil(s0/STEP);i*STEP<e;i++){const q=DENSE[i];x.lineTo(q[0],-my(q[1]));}const pe=at(e);x.lineTo(pe[0],-my(pe[1]));
+  x.lineWidth=(dash?lw*.75:lw)/scale;x.setLineDash(dash?[18/scale,14/scale]:[]);x.stroke();}
+ x.setLineDash([]);
+}
+function drawLabels(x,mat,f,px,pad){if(V.labelsOff)return;x.font=`300 ${px}px ITL`;const boxes=pad.slice();const s=px/30;
+ for(const[nm,lo,la,rk]of M.cities){const p=mat.transformPoint(new DOMPoint(lo,-my(la)));const X=p.x,Y=p.y;if(X<-50||Y<pad.ymin||Y>x.canvas.height)continue;
+  const bw=x.measureText(nm).width+24*s,bb=[X-8*s,Y-22*s,bw,40*s];if(X+bw>x.canvas.width-6)continue;if(boxes.some(o=>bb[0]<o[0]+o[2]&&o[0]<bb[0]+bb[2]&&bb[1]<o[1]+o[3]&&o[1]<bb[1]+bb[3]))continue;boxes.push(bb);
+  x.fillStyle=T.dot;x.beginPath();x.arc(X,Y,5*s,0,7);x.fill();x.fillStyle=T.label;x.fillText(nm,X+13*s,Y+10*s);}}
+function pins(x,mat){for(const q of[raw[0],raw[raw.length-1]]){const p=mat.transformPoint(new DOMPoint(q[0],-my(q[1])));x.fillStyle=V.line;x.beginPath();x.arc(p.x,p.y,12,0,7);x.fill();x.fillStyle=T===DARK?'#22211F':PAPER;x.beginPath();x.arc(p.x,p.y,5,0,7);x.fill();}}
+function shade(x,X,Y,r){const rg=x.createRadialGradient(X,Y+8,4,X,Y+8,r);rg.addColorStop(0,'rgba(0,0,0,.28)');rg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=rg;x.beginPath();x.ellipse(X,Y+8,r*1.07,r*.78,0,0,7);x.fill();}
+function caption(){const C=V.cap;g.save();g.font=C.font;let y=C.y;
+ for(const line of C.lines){const w=line.reduce((s,[t])=>s+g.measureText(t).width,0);let x=490-w/2;for(const[t,col]of line){g.fillStyle=col||T.text;g.fillText(t,x,y);x+=g.measureText(t).width;}y+=C.lh;}g.restore();}
+function counterText(f,mi){const miles=Math.round(mi).toLocaleString('en-US')+' miles';
+ if(V.counter==='states'){let n=0;for(const k in stateFrames)if(f>=stateFrames[k])n++;return n+(n===1?' state':' states');}
+ if(V.counter==='country'){const i=Math.min(REG.per.length-1,Math.floor(mi/STEP));let nm=null;for(let j=i;j>=0&&!nm;j--)nm=REG.per[j];return (nm||'Japan')+'  ·  '+miles;}
+ if(V.counter==='trips'){const trip=Math.min(M.legs,Math.floor(mi/M.legMiles)+1);return 'Trip '+trip+'  ·  '+miles;}
+ return miles;}
+function pill(text,X,Y){g.font='800 34px IT';const lw=g.measureText(text).width;let bx=X-lw/2-18;bx=Math.max(90,Math.min(890-lw-36,bx));g.fillStyle=V.pill;g.beginPath();g.roundRect(bx,Y,lw+36,52,10);g.fill();g.fillStyle=PAPER;g.fillText(text,bx+18,Y+38);}
+// ---------------- frame ----------------
+const CARX=490,CARY=1060;
+function frame(f){
+ const t=f/FPS,mi=FR[Math.min(f,FR.length-1)],pos=at(mi);
+ g.setTransform(1,0,0,1,0,0);g.fillStyle=T.water;g.fillRect(0,0,W,H);
+ let carScreen,hd=headingAt(mi,35),carRot=hd;
+ if(V.cam==='tilt'){
+  const R=TR,x=R.mx;const ppm=zoomAt(t)*1.0;const scale=ppm*69*Math.cos(pos[1]*Math.PI/180);
+  const CXm=R.MW/2,CYm=R.MH*0.72;x.setTransform(1,0,0,1,0,0);x.fillStyle=T.water;x.fillRect(0,0,R.MW,R.MH);
+  // heading-up for the tilt too, smoothed
+  const rot=headingAt(mi,60)-Math.PI/2;x.translate(CXm,CYm);x.rotate(rot);x.scale(scale,scale);x.translate(-pos[0],my(pos[1]));
+  drawMap(x,f,scale);drawRoute(x,mi,scale,16);const mat=x.getTransform();x.setTransform(1,0,0,1,0,0);drawLabels(x,mat,f,V.labelPx||40,Object.assign([[CXm-160,CYm-140,320,300]],{ymin:0}));pins(x,mat);shade(x,CXm,CYm,90);
+  R.tex.needsUpdate=true;const cy=R.MH/2-CYm;R.car2.position.set(0,cy,0);R.car2.rotation.z=Math.PI/2;
+  const tilt=56*Math.PI/180,dist=1500;R.pc.position.set(0,cy-dist*Math.sin(tilt),dist*Math.cos(tilt));R.pc.up.set(0,0,1);R.pc.lookAt(0,cy+260,0);
+  R.tr.render(R.s2,R.pc);g.drawImage(R.tc,0,0);
+  const v=new THREE.Vector3(0,cy,0).project(R.pc);carScreen=[(v.x+1)/2*W,(1-v.y)/2*H];
+ } else {
+  let scale,ox,oy;g.setTransform(1,0,0,1,0,0);
+  if(V.cam==='static'){scale=V.ppm*69*Math.cos(V.center[1]*Math.PI/180);g.translate(540,1000);g.scale(scale,scale);g.translate(-V.center[0],my(V.center[1]));}
+  else{let ppm=zoomAt(t);if(V.punch){for(const cf of changeFrames){const d=(f-cf)/FPS;if(d>=0&&d<0.9)ppm*=1+0.45*Math.sin(Math.PI*Math.min(1,d/0.9))**2;}}
+   scale=ppm*69*Math.cos(pos[1]*Math.PI/180);g.translate(CARX,CARY);
+   if(V.cam==='headup'){const r=headingAt(mi,180)-Math.PI/2;g.rotate(r);carRot=hd-r;}
+   g.scale(scale,scale);g.translate(-pos[0],my(pos[1]));}
+  drawMap(g,f,scale);drawRoute(g,mi,scale,V.cam==='static'?7:11);const mat=g.getTransform();g.setTransform(1,0,0,1,0,0);
+  const p=mat.transformPoint(new DOMPoint(pos[0],-my(pos[1])));carScreen=[p.x,p.y];
+  drawLabels(g,mat,f,30,Object.assign([[p.x-120,p.y-90,240,220]],{ymin:520}));pins(g,mat);
+  shade(g,p.x,p.y,70*(V.carScale||1));car.rotation.z=carRot;rr.render(sc,cam);g.drawImage(cc,p.x-CS/2,p.y-CS/2-6);
+ }
+ pill(counterText(f,mi),carScreen[0],carScreen[1]+(V.cam==='tilt'?90:70));
+ caption();
+ g.globalCompositeOperation='overlay';g.globalAlpha=T.grain;const gi=grains[f%4];const sx=-Math.floor(rnd()*512),sy=-Math.floor(rnd()*512);
+ for(let y=sy;y<H;y+=512)for(let x=sx;x<W;x+=512)g.drawImage(gi,x,y);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+}
+window.renderFrame=f=>{frame(f);return c.toDataURL('image/jpeg',0.93);};
+window.TOTAL_MILES=TOTAL;
+await document.fonts.load('500 92px NR');await document.fonts.load('800 34px IT');await document.fonts.load('300 26px ITL');
+window.READY=true;
+</script></body></html>
