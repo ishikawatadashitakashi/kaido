@@ -217,6 +217,14 @@ $("chips").addEventListener("click", e => {
   chips(); renderToday(); drawMap(); fit();
 });
 let alerts = [], vans = [], todayJobs = [];
+// Alerts lead with the person, then the van: the manager calls a person, and the same person
+// may be in a different van tomorrow. "7号車 海岸通り…" becomes "伊藤 大輔（7号車）海岸通り…".
+function personTitle(a) {
+  const row = a.driver_id && (board || []).find(r => r.driver_id === a.driver_id);
+  const name = row?.driver; if (!name) return a.title;
+  const m = /^(\S+号車)\s*(.*)$/.exec(a.title || ""); if (!m) return a.title.includes(name) ? a.title : `${name} ${a.title}`;
+  return `${name}（${m[1]}）${m[2].replace(name, "").trim()}`;
+}
 const md = d => new Date(d + "T00:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric" });
 function dueList() {
   const kinds = [["shaken_due", "車検", "Shaken"], ["periodic_inspection_due", "定期点検", "12-month"], ["insurance_due", "保険", "Insurance"]];
@@ -259,7 +267,7 @@ function renderToday() {
   const em = jOpen.find(j => j.kind === "emergency");
   const jobRow = (jOpen.length ? `<div><div><b>${em ? `緊急修理が未手配: ${esc(em.site)}` : `手配が必要な作業 ${jOpen.length}件`}</b><p>${em ? `${hm(em.created_at)} 受付・${esc(em.title)}${jOpen.length > 1 ? `・ほか${jOpen.length - 1}件` : ""}` : jOpen.slice(0, 2).map(j => esc(j.site)).join("、")}</p></div><a class="btn" href="#jobs">手配する</a></div>` : "")
     + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">見る</a></div>` : "");
-  $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(a.title)}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
+  $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日過ぎています` : `${md(d.date)}まで・あと${d.n}日`) : "上限に近づいています"}</p></div><a class="btn ghost" href="${d.href || "#vehicles"}">${d.href === "#team" ? "管理者" : d.href ? "検知器" : "車両"}</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内の期限はありません。" : "車両を追加すると車検・点検・保険の期限がここに出ます。"}</p>`;
@@ -580,6 +588,8 @@ async function loadInsights() {
   const [st0, vd, sp, pl, sv] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T), api.svcStats(F, T).catch(() => ({}))]);
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("skpis").hidden = !sv.jobs;
+  // Service visits have time windows and urgent repairs, so a shortest-distance reorder is the wrong advice there.
+  $("routesugg").hidden = !!sv.jobs;
   if (sv.jobs) {
     $("skpis").innerHTML = kp("作業", sv.jobs, "件", Object.entries(sv.by_kind || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} ${n}`).join("・"))
       + kp("時間どおりに到着", sv.on_time_pct, "%", "約束した訪問枠の中で到着")
