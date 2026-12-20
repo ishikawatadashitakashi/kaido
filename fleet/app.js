@@ -55,7 +55,16 @@ const api = {
   async managers() { const { data } = await sb.from("safety_managers").select("*").is("ended_on", null).order("appointed_on"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async addManager(m) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("safety_managers").insert({ ...m, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async endManager(id) { const { error } = await sb.from("safety_managers").update({ ended_on: localDay() }).eq("id", id); if (error) throw error; },
-  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role").order("display_name"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
+  async setMyName(n) { const { error } = await sb.rpc("set_my_name", { p_name: n }); if (error) throw error; },
+  async setActive(u, on) { const { error } = await sb.rpc("set_member_active", { p_user: u, p_active: on }); if (error) throw error; },
+  async createInvite(n) { const { data, error } = await sb.rpc("create_invite", { p_name: n }); if (error) throw error; return data; },
+  async holidays() { const { data } = await sb.from("company_holidays").select("day, name").gte("day", localDay()).order("day").limit(40); return data || []; },
+  async addHoliday(day, name) { const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("company_holidays").insert({ company_id: me.company_id, day, name }); if (error) throw error; },
+  async delHoliday(day) { const { error } = await sb.from("company_holidays").delete().eq("day", day); if (error) throw error; },
+  async addJpHolidays() { const { data, error } = await sb.rpc("add_japan_holidays"); if (error) throw error; return data; },
+  async incidents(from, to) { const { data } = await sb.rpc("incident_list", { p_from: from, p_to: to }); return data || []; },
+  async reviewIncident(id, note) { const { error } = await sb.rpc("review_incident", { p_id: id, p_note: note }); if (error) throw error; },
+  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status").order("display_name"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
     const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#8B5CF6", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
@@ -66,6 +75,7 @@ const api = {
   },
   async resolve(alert, note, unlock, method) {
     if (!live) { alert.done = true; if (unlock) { const b = D.board.find(b => b.vehicle_id === alert.vehicle_id); if (b) b.locked_reason = null; } return; }
+    if (alert.kind === "incident") { await api.reviewIncident(alert.ref_id, note); return; }
     if (CHECKISH.has(alert.kind)) { const { error } = await sb.rpc("confirm_check", { check_id: alert.ref_id, instruction_text: note, p_method: method, unlock }); if (error) throw error; }
     else { const { error } = await sb.rpc("resolve_alert", { alert_id: alert.id, note }); if (error) throw error; }
   }
@@ -202,7 +212,7 @@ function renderToday() {
   $("board").tBodies[0].innerHTML = board.length ? board.map(b => `<tr class="click${sel === b.vehicle_id ? " sel" : ""}" data-v="${esc(b.vehicle_id)}">
     <td><span class="van" style="background:${esc(b.ink)}"></span>${esc(b.vehicle)}${b.locked_reason ? ` <span class="pill">ロック中</span>` : ""}</td>
     <td>${b.driver ? esc(b.driver) : `<span class="mut">—</span>`}</td>
-    <td class="num">${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">休み</span>` : `<span class="pill">未実施</span>`}</td>
+    <td class="num">${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">${esc(b.holiday || "休み")}</span>` : `<span class="pill">未実施</span>`}${b.holiday_work ? ` <span class="pill hol">休日出勤</span>` : ""}</td>
     <td>${b.pre_at ? (b.inspection_ok ? `<span class="ok">良好</span>` : `<span class="pill">要確認</span>`) : `<span class="mut">—</span>`}</td>
     <td class="num">${b.post_at ? mg(b.post_alcohol, b.post_at) : `<span class="mut">—</span>`}</td>
     <td>${strip(b)}</td>
@@ -255,8 +265,9 @@ async function loadToday() {
 
 // ---------- other views ----------
 async function loadVehicles() {
-  loadDetectors();
+  loadDetectors(); loadHolidays();
   const vs = await api.vehicles();
+  $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
   const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
   $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : `<span class="ok">運行可</span>`}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両がありません。上のフォームから追加してください。</p></td></tr>`);
 }
@@ -266,7 +277,7 @@ const FIELD = { note: "点検・その他", instruction: "指示事項", method:
 const when = iso => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}`;
-  recs = await api.book(m);
+  recs = await api.book(m); loadIncidents();
   $("rtable").tBodies[0].innerHTML = recs.map((r, i) => `<tr><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
@@ -320,7 +331,7 @@ async function loadRoll() {
 const picked = () => [...$("ptable").querySelectorAll("input[data-p]:checked")].map(c => pend[+c.dataset.p].id);
 function syncConfirm() { const n = picked().length; $("confirmall").disabled = !n || !$("pmethod").value; $("confirmall").textContent = n ? `まとめて確認（${n}件）` : "まとめて確認"; }
 $("ptable").addEventListener("click", e => { const b = e.target.closest("button[data-one]"); if (!b) return; const r = pend[+b.dataset.one];
-  openConfirm({ kind: "check", ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: `${when(r.checked_at)}・${METH[r.method]}・${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` }, "異常なし。運行可。"); });
+  openConfirm({ kind: "check", ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: `${when(r.checked_at)}・${METH[r.method]}・${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` }, r.kind === "post" ? "異常なし。" : "異常なし。運行可。"); });
 $("ptable").addEventListener("change", e => { if (e.target.id === "pall") $("ptable").querySelectorAll("input[data-p]").forEach(c => c.checked = e.target.checked); syncConfirm(); });
 $("pmethod").addEventListener("change", syncConfirm);
 $("confirmall").addEventListener("click", async () => {
@@ -333,13 +344,14 @@ $("confirmall").addEventListener("click", async () => {
 async function loadDetectors() {
   const ds = await api.detectors(), uses = await Promise.all(ds.map(d => api.detectorUses(d.id)));
   $("dtable").tBodies[0].innerHTML = ds.map((d, i) => { const late = !d.checked_on || daysTo(d.checked_on) < -7, soon = d.sensor_due && daysTo(d.sensor_due) <= 30;
-    return `<tr><td data-l="検知器">${esc(d.name)}</td><td data-l="型式・番号">${esc([d.model, d.serial].filter(Boolean).join("・"))}</td><td data-l="最終点検">${d.checked_on ? (late ? `<span class="pill">${md(d.checked_on)}</span>` : md(d.checked_on)) : `<span class="pill">未記録</span>`}</td><td data-l="センサー交換">${d.sensor_due ? (soon ? `<span class="pill">${md(d.sensor_due)}・あと${daysTo(d.sensor_due)}日</span>` : md(d.sensor_due)) : "—"}</td><td class="num" data-l="使用回数">${uses[i]}${d.max_uses ? ` / ${d.max_uses}` : ""}</td><td><button class="btn ghost" data-d="${esc(d.id)}">今日点検した</button></td></tr>`; }).join("")
-    || `<tr><td colspan="6"><p class="empty">検知器がまだ登録されていません。</p></td></tr>`;
+    return `<tr><td data-l="検知器">${esc(d.name)}</td><td data-l="種類">${d.kind === "portable" ? "携帯型" : "事務所"}</td><td data-l="型式・番号">${esc([d.model, d.serial].filter(Boolean).join("・"))}</td><td data-l="最終点検">${d.checked_on ? (late ? `<span class="pill">${md(d.checked_on)}</span>` : md(d.checked_on)) : `<span class="pill">未記録</span>`}</td><td data-l="センサー交換">${d.sensor_due ? (soon ? `<span class="pill">${md(d.sensor_due)}・あと${daysTo(d.sensor_due)}日</span>` : md(d.sensor_due)) : "—"}</td><td class="num" data-l="使用回数">${uses[i]}${d.max_uses ? ` / ${d.max_uses}` : ""}</td><td><button class="btn ghost" data-d="${esc(d.id)}">今日点検した</button></td></tr>`; }).join("")
+    || `<tr><td colspan="7"><p class="empty">検知器がまだ登録されていません。直行・直帰する車には携帯型を登録してください。</p></td></tr>`;
 }
 $("dtable").addEventListener("click", async e => { const b = e.target.closest("button[data-d]"); if (!b) return; try { await api.detectorChecked(b.dataset.d); loadDetectors(); } catch (err) { alertErr(err); } });
 $("dform").addEventListener("submit", async e => {
   e.preventDefault();
-  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay() }); e.target.reset(); loadDetectors(); }
+  const port = $("dkind").value === "portable";
+  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay(), kind: port ? "portable" : "office", vehicle_id: port ? $("dvan").value || null : null }); e.target.reset(); $("dvan").parentElement.hidden = true; jdates(); loadDetectors(); }
   catch (err) { alertErr(err); }
 });
 async function loadManagers(team) {
@@ -358,14 +370,63 @@ async function loadTeam() {
   const t = await api.team();
   const role = { driver: "ドライバー", manager: "管理者", admin: "管理者（オーナー）" };
   loadManagers(t);
-  $("ttable").tBodies[0].innerHTML = t.map(m => `<tr><td>${esc(m.display_name)}</td><td>${role[m.role] || esc(m.role)}</td><td>${m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : m.role === "manager" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}</td></tr>`).join("");
+  const myId = live ? (await sb.auth.getUser()).data.user?.id : null;
+  const loc = { when_in_use: "位置情報「使用中のみ」", denied: "位置情報オフ", off: "位置情報オフ" };
+  $("ttable").tBodies[0].innerHTML = t.map(m => `<tr class="${m.active === false ? "off" : ""}"><td>${esc(m.display_name)}</td><td>${role[m.role] || esc(m.role)}</td>
+    <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="ok">有効</span>`}</td>
+    <td class="row">${m.active !== false && m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : ""}${m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}${m.role !== "admin" && m.user_id !== myId ? `<button class="btn ghost" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "退職・無効にする"}</button>` : ""}</td></tr>`).join("");
 }
-$("ttable").addEventListener("click", async e => { const b = e.target.closest("button[data-u]"); if (!b) return; try { await api.setRole(b.dataset.u, b.dataset.r); loadTeam(); } catch (err) { alertErr(err); } });
+$("ttable").addEventListener("click", async e => {
+  const a = e.target.closest("button[data-act]");
+  if (a) { const on = a.dataset.on === "1"; if (!on && !confirm("この人はアプリもダッシュボードも使えなくなります。記録は残ります。無効にしますか？")) return; try { await api.setActive(a.dataset.act, on); loadTeam(); } catch (err) { alertErr(err); } return; }
+  const b = e.target.closest("button[data-u]"); if (!b) return; try { await api.setRole(b.dataset.u, b.dataset.r); loadTeam(); } catch (err) { alertErr(err); } });
 $("vform").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { name: $("vname").value.trim(), plate: $("vplate").value.trim() || null, shaken_due: $("vshaken").value || null, periodic_inspection_due: $("vperiodic").value || null };
   try { await api.addVehicle(v); e.target.reset(); loadVehicles(); } catch (err) { alertErr(err); }
 });
+// ---------- invites, 氏名, holidays, incidents ----------
+$("iform").addEventListener("submit", async e => { e.preventDefault();
+  try { const c = await api.createInvite($("iname").value.trim()); $("icode").hidden = false; $("icode").textContent = c; $("iname").value = ""; } catch (err) { alertErr(err); } });
+$("rename").addEventListener("click", () => { $("nname").value = $("user").textContent; $("namedlg").showModal(); });
+$("ncancel").addEventListener("click", () => $("namedlg").close());
+$("nform").addEventListener("submit", async e => { e.preventDefault();
+  try { await api.setMyName($("nname").value.trim()); $("user").textContent = $("nname").value.trim(); $("avatar").textContent = $("nname").value.trim().slice(0, 1); $("namedlg").close(); if (location.hash === "#team") loadTeam(); } catch (err) { alertErr(err); } });
+async function loadHolidays() {
+  const hs = await api.holidays();
+  $("hlist").innerHTML = hs.map(h => `<div><div><b>${esc(h.name)}</b><p>${esc(new Date(h.day + "T12:00:00").toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" }))}</p></div><button class="btn ghost" data-h="${esc(h.day)}">削除</button></div>`).join("")
+    || `<p class="empty">休日がまだありません。「祝日・年末年始を入れる」で今年と来年の祝日が入ります。</p>`;
+}
+$("hlist").addEventListener("click", async e => { const b = e.target.closest("button[data-h]"); if (!b) return; try { await api.delHoliday(b.dataset.h); loadHolidays(); } catch (err) { alertErr(err); } });
+$("hjp").addEventListener("click", async () => { try { await api.addJpHolidays(); loadHolidays(); } catch (err) { alertErr(err); } });
+$("hform").addEventListener("submit", async e => { e.preventDefault(); try { await api.addHoliday($("hday").value, $("hname").value.trim()); e.target.reset(); jdates(); loadHolidays(); } catch (err) { alertErr(err); } });
+$("dkind").addEventListener("change", () => { $("dvan").parentElement.hidden = $("dkind").value !== "portable"; });
+let incs = [];
+async function loadIncidents() {
+  const f = new Date(); f.setDate(f.getDate() - 90);
+  incs = await api.incidents(localDay(f), localDay());
+  const K = { accident: "事故", near_miss: "ヒヤリハット", damage: "車両の損傷" };
+  $("ilist").innerHTML = incs.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink || "#888")}"></span>${esc(r.vehicle || "")}　${esc(r.driver || "")}　${K[r.kind]}</b>
+    <p>${esc(when(r.occurred_at))}${r.place ? "・" + esc(r.place) : ""}${r.injured ? "・けが人あり" : ""}${r.police ? "・警察に届出済み" : ""}${r.photos ? `・写真${r.photos}枚` : ""}</p><p>${esc(r.description)}</p>${r.manager_note ? `<p class="mut">対応: ${esc(r.manager_note)}</p>` : ""}</div>
+    ${r.reviewed_at ? `<span class="ok">確認済み</span>` : `<button class="btn" data-inc="${i}">確認して記録</button>`}</div>`).join("") || `<p class="empty">過去90日の報告はありません。</p>`;
+}
+$("ilist").addEventListener("click", e => { const b = e.target.closest("button[data-inc]"); if (!b) return; const r = incs[+b.dataset.inc];
+  openConfirm({ kind: "incident", ref_id: r.id, title: `${r.vehicle || ""} ${r.driver || ""}`, body: r.description }, "内容を確認。再発防止を指導。"); });
+// Date fields read as Japanese everywhere: the browser's own date text follows the computer's language, so cover it.
+function jdates() {
+  document.querySelectorAll('input[type=date]:not(#day)').forEach(inp => {
+    let w = inp.parentElement.classList.contains("jdate") ? inp.parentElement : null;
+    if (!w) { w = document.createElement("span"); w.className = "jdate"; inp.before(w); w.append(document.createElement("span"), inp); inp.addEventListener("change", () => jdates()); }
+    const t = w.firstChild;
+    t.className = inp.value ? "" : "ph";
+    t.textContent = inp.value ? new Date(inp.value + "T12:00:00").toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" }) : "日付を選ぶ";
+  });
+}
+jdates();
+document.addEventListener("reset", () => setTimeout(jdates));
+// The map style is picked for light or dark when the page opens; follow a change of the computer's setting.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
+
 function alertErr(err) { $("demo-note").hidden = false; $("demo-note").textContent = "エラー: " + err.message; }
 
 // ---------- routing ----------

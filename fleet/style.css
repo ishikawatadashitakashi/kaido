@@ -84,7 +84,7 @@ label input,label textarea{margin-top:6px;font-weight:400}
 .maincol{display:grid;gap:var(--gap)}
 .mapwrap{position:relative;height:440px;overflow:hidden;background:var(--map-bg)}
 #map{position:absolute;inset:0}
-.chips{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px}
+.chips{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}.chips::-webkit-scrollbar{display:none}
 .chip{min-height:30px;padding:0 10px;font-size:13px;font-weight:500;background:var(--sheet);color:var(--text);border:1px solid var(--control);flex:none}
 .chip:hover{background:var(--raised)}
 .chip i{width:10px;height:3px;border-radius:2px}
@@ -203,3 +203,12 @@ select{font-family:inherit;font-size:14px;background:var(--sheet);color:var(--te
 .title.sec{margin:40px 0 12px}
 .title.sec h2{font-size:16px;margin:0}
 .fix{display:block;font-size:12px;color:var(--warn);margin-top:2px}
+
+/* Date fields show Japanese dates (12月20日(日)); the real date input sits invisibly on top and opens the picker. */
+.jdate{position:relative;display:flex;align-items:center;min-height:36px;padding:0 10px;border:1px solid var(--control);border-radius:var(--r-control);background:var(--sheet);font-size:14px;cursor:pointer}
+.jdate input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
+.jdate .ph{color:var(--muted)}
+.melinks{display:flex;gap:10px}
+details.more{margin:0 0 16px}details.more summary{cursor:pointer;color:var(--muted);font-size:13px;margin-bottom:8px}
+#iform .code{grid-column:1/-1;margin:0;font-size:28px;font-weight:600;letter-spacing:.12em}
+.pill.hol{background:var(--raised);color:var(--muted)}
