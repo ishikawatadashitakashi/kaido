@@ -62,7 +62,7 @@ begin
   end if;
   if me.user_id is not null and me.company_id <> c then
     -- Leaving is allowed only from a company this person made alone that holds nothing yet.
-    select name into oldname from companies where id = me.company_id for update;   -- nobody joins it meanwhile
+    select x.name into oldname from companies x where x.id = me.company_id for update;   -- nobody joins it meanwhile
     if company_is_empty(me.company_id) then
       insert into company_deletions (user_id, company_id, company_name) values (auth.uid(), me.company_id, oldname);
       delete from companies where id = me.company_id;   -- cascades to its office and this membership
