@@ -42,17 +42,19 @@ $("go").onclick = async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { say("先にダッシュボードでログインしてください。"); $("log").innerHTML += ' <a href="./">ダッシュボードへ</a>'; $("go").disabled = false; return; }
     say("データを読み込み中…");
-    const all = await (await fetch("demo-data.json?v=4")).json();
+    const all = await (await fetch("demo-data.json?v=5")).json();
     say("いまのサンプルを消しています…");
     for (let i = 0; i < 200; i++) { if (await rpc("fleet_demo2_clear") === "done") break; fill(0.02 + i * 0.004); }
-    say("車両と自販機を登録中…");
+    say("車両と顧客を登録中…");
     const { days, ...head } = all;
     const ids = await rpc("fleet_demo2_begin", { p: head });
+    if (head.sites) await rpc("fleet_demo3_sites", { p: head, ids });
     const order = [...days].sort((a, b) => b.d - a.d);
     let n = 0;
     for (const day of order) {
       n++; say(`運行記録 ${n} / ${order.length} 日目`);
       await rpc("fleet_demo2_day", { p: day, ids });
+      if (head.sites) await rpc("fleet_demo3_jobs", { p: day, ids });
       fill(0.1 + 0.85 * n / order.length);
     }
     await rpc("fleet_demo2_end");
