@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>到着予定</title>
+<style>
+/* Customer arrival page: what a restaurant or hotel sees from the link the technician sends. No account, no map. */
+:root{color-scheme:light dark;--text:light-dark(#23221e,#edece9);--muted:light-dark(#6b6862,#a3a09a);--ground:light-dark(#f6f5f2,#0f0f0e);--sheet:light-dark(#fff,#151514);--border:light-dark(#e3e1dc,#2a2927);--accent:light-dark(#0b6bcb,#4c9be8);--ok:light-dark(#2f7d4f,#6cc08e)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic UI","Meiryo",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:32px 16px 48px}
+.co{color:var(--muted);font-size:14px;margin:0 0 6px}
+h1{font-size:24px;line-height:1.35;margin:0 0 4px;font-weight:700}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--sheet);border:1px solid var(--border);border-radius:6px;padding:16px;margin-bottom:16px}
+.eta{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.eta b{font-size:32px;line-height:1.2;font-variant-numeric:tabular-nums}
+.eta span{color:var(--muted)}
+ol{list-style:none;margin:0;padding:0}
+ol li{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:center;padding:7px 0;color:var(--muted)}
+ol li i{width:12px;height:12px;border-radius:50%;border:2px solid var(--border);justify-self:center}
+ol li.done{color:var(--text)} ol li.done i{background:var(--ok);border-color:var(--ok)}
+ol li.now{color:var(--text);font-weight:700} ol li.now i{border-color:var(--accent);background:var(--sheet);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+ol li small{font-variant-numeric:tabular-nums;font-weight:400;color:var(--muted)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}
+dt{color:var(--muted);font-size:14px} dd{margin:0}
+.note{color:var(--muted);font-size:13px;margin:16px 0 0}
+footer{color:var(--muted);font-size:12px;margin-top:32px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<p class="co" id="co"></p>
+<h1 id="head">読み込み中…</h1>
+<p class="sub" id="sub"></p>
+<div class="card" id="etabox" hidden><div class="eta"><b id="eta"></b><span id="left"></span></div></div>
+<div class="card" id="stepbox" hidden><ol id="steps"></ol></div>
+<div class="card" id="detail" hidden><dl id="dl"></dl></div>
+<p class="note" id="note" hidden>到着の時刻は道路の状況により前後します。この画面は1分ごとに新しくなります。</p>
+<footer>Kaidō Fleet</footer>
+</main>
+<script src="vendor/supabase.js"></script>
+<script src="config.js?v=27"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const hm = t => t ? new Date(t).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }) : "";
+const q = new URLSearchParams(location.search);
+const token = q.get("t") || location.hash.slice(1);
+
+// Sample for ?demo (and ?demo=on_site etc. for screenshots). Times are relative to now.
+function sample(state) {
+  const m = n => new Date(Date.now() + n * 60000).toISOString();
+  return { ok: true, company: "株式会社サンプル厨房サービス", site: "芝浦セントラルホテル", kind: "緊急修理", title: "製氷機が氷を作らない",
+    state, tech: "中村", vehicle: "11号車", window_start: m(-20), window_end: m(220), eta: state === "on_the_way" || state === "next" ? m(state === "next" ? 40 : 15) : null,
+    arrived_at: ["on_site", "done"].includes(state) ? m(-12) : null, finished_at: state === "done" ? m(-1) : null, checked_at: m(0), created_at: m(-25) };
+}
+
+function render(d) {
+  if (!d || !d.ok) {
+    document.title = "このリンクは使えません";
+    $("head").textContent = "このリンクは使えません";
+    $("sub").textContent = "作業が完了してから時間がたったか、リンクの期限が切れています。ご不明な点は担当の会社へお問い合わせください。";
+    ["etabox", "stepbox", "detail", "note"].forEach(id => $(id).hidden = true); return;
+  }
+  const who = d.tech ? `担当の${esc(d.tech)}` : "担当者";
+  const win = d.window_start && d.window_end ? `${hm(d.window_start)}〜${hm(d.window_end)}` : "";
+  const T = {
+    arranging: ["担当者を手配しています", "決まりしだい、この画面でお知らせします。"],
+    scheduled: [`${who}が伺います`, win ? `訪問の予定は ${win} です。` : "訪問の時刻が決まりしだい、この画面でお知らせします。"],
+    on_the_way: [`${who}が向かっています`, ""],
+    next: [`${who}は前の作業のあと向かいます`, ""],
+    on_site: [`${who}が到着しました`, `${hm(d.arrived_at)} に到着しました。`],
+    parts: ["部品を手配しています", "部品が届きしだい、あらためて訪問の日時をご連絡します。"],
+    done: ["作業が完了しました", `${hm(d.finished_at)} に完了しました。ありがとうございました。`],
+  }[d.state] || ["状況を確認しています", ""];
+  document.title = `${T[0].replace(/<[^>]+>/g, "")}・${d.site}`;
+  $("co").textContent = d.company || "";
+  $("head").innerHTML = T[0]; $("sub").textContent = T[1]; $("sub").hidden = !T[1];
+
+  $("etabox").hidden = !d.eta;
+  if (d.eta) {
+    const left = Math.max(0, Math.round((new Date(d.eta) - Date.now()) / 60000));
+    $("eta").textContent = `${hm(d.eta)}ごろ到着`;
+    $("left").textContent = left <= 1 ? "まもなく" : `あと約${left}分`;
+  }
+  const order = ["arranging", "scheduled", "on_the_way", "on_site", "done"];
+  const at = d.state === "next" ? 1 : d.state === "parts" ? 3 : order.indexOf(d.state);
+  const steps = [["受付", ""], ["担当が決定", ""], ["移動中", ""], ["到着", hm(d.arrived_at)], ["完了", hm(d.finished_at)]];
+  $("steps").innerHTML = steps.map(([t, s], i) => `<li class="${i < at || (i === at && d.state === "done") ? "done" : i === at ? "now" : ""}"><i></i>${t}<small>${s}</small></li>`).join("");
+  $("stepbox").hidden = d.state === "parts";
+  $("dl").innerHTML = [["訪問先", d.site], ["内容", d.kind], ["担当", d.tech ? `${d.tech}${d.vehicle ? `（${d.vehicle}）` : ""}` : "手配中"], d.kind === "緊急修理" ? ["お約束", d.window_end ? `${hm(d.window_end)}までに到着` : ""] : ["予定の時間帯", win]]
+    .filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  $("detail").hidden = false;
+  $("note").hidden = !["on_the_way", "next", "scheduled", "arranging"].includes(d.state);
+}
+
+let sb = null;
+async function load() {
+  if (q.has("demo")) return render(sample(q.get("demo") || "on_the_way"));
+  const cfg = window.KAIDO_FLEET || {};
+  if (!token || !cfg.supabaseUrl) return render(null);
+  sb ||= supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false } });
+  const { data, error } = await sb.rpc("job_eta", { p_token: token });
+  if (error) { $("head").textContent = "読み込めませんでした"; $("sub").textContent = "電波の良い場所で、もう一度開いてください。"; return; }
+  render(data);
+}
+load(); setInterval(load, 60000);
+}
+</script>
+</body>
+</html>

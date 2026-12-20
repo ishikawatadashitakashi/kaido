@@ -759,6 +759,7 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
   async sites() { const { data } = await sb.rpc("site_list"); return data || []; },
@@ -843,7 +844,7 @@ async function showJob(id) {
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
-    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></div>
+    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
         ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : `${hm(j.window_start)}–${hm(j.window_end)}`)}
@@ -872,6 +873,14 @@ async function showJob(id) {
 $("gantt").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) showJob(b.dataset.j); });
 $("jdetail").addEventListener("click", async e => {
   const s = e.target.closest("[data-site]"); if (s) { siteSel = s.dataset.site; return; }
+  // 到着予定リンク: one link per job; the customer sees status and a rough time, never the map.
+  if (e.target.closest("[data-share]")) {
+    try { const tok = await api.shareJob(jsel), url = new URL(tok === "demo" ? "eta.html?demo" : `eta.html#${tok}`, location.href).href;
+      await navigator.clipboard.writeText(url).catch(() => {});
+      $("jfinding").innerHTML = `<b class="okb">到着予定のリンクをコピーしました。</b>　メールやSMSでお客様に送ってください。<a href="${esc(url)}" target="_blank" rel="noopener">開いて確認</a>`; }
+    catch (err) { alertErr(err); }
+    return;
+  }
   const a = e.target.closest("button[data-a]"); if (!a) return;
   a.disabled = true; a.textContent = "手配中…";
   try { const r = await api.assign(jsel, a.dataset.a); const id = jsel; await loadJobs(); showJob(id);

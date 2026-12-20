@@ -60,6 +60,8 @@
       return { data: clone(s.licences), error: null };
     }
     if (name === "set_licence") { const l = (s.licences || []).find(x => x.user_id === args.p_user); if (l) { const dl = Math.round((Date.parse(args.p_expires) - BASE) / 864e5); Object.assign(l, { class: args.p_class, expires_on: args.p_expires, checked_on: args.p_checked, days_left: dl, status: dl < 0 ? "expired" : dl <= 30 ? "soon" : "ok", check_old: false, number_last4: args.p_number ? String(args.p_number).slice(-4) : l.number_last4 }); } return { data: null, error: null }; }
+    // Round 19: 到着予定リンク. The demo opens the sample customer page.
+    if (name === "share_job") return { data: "demo", error: null };
     if (name === "driver_day_status") return { data: [], error: null };
     if (name === "instruction_list") return { data: clone(s.instr ||= [{ id: "i1", body: "本日は路面凍結のおそれがあります。橋の上と日陰は速度を落としてください。", created_at: "2026-12-17T22:45:00Z", created_name: "佐藤 一郎", total: 12, acked: 10, acks: [], waiting: [{ user_id: "a", name: "中村 亮" }, { user_id: "b", name: "山田 陽介" }] }]), error: null };
     if (name === "send_instruction") { (s.instr ||= []).unshift({ id: "i" + Date.now(), body: args.p_text, created_at: new Date().toISOString(), created_name: "佐藤 一郎", total: args.p_targets ? args.p_targets.length : 12, acked: 0, acks: [], waiting: [] }); return { data: "ok", error: null }; }
