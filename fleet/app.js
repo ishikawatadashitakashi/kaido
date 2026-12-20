@@ -1,8 +1,9 @@
 // Kaidō Fleet manager dashboard. Uses the Supabase server when config.js is filled in, otherwise sample data.
 {
 const cfg = window.KAIDO_FLEET || {};
-const live = !!(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
-const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
+const demo = !!window.KF_DEMO_CLIENT; // 体験モード (demo/demo-mode.js): a saved sample company, read-only, no account
+const live = demo || !!(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
+const sb = demo ? window.KF_DEMO_CLIENT : live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 const D = { depot: [139.7454, 35.6012] }; // fallback map centre (Shinagawa) until the office depot loads
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -279,7 +280,7 @@ const KIND = { pre: "乗車前", post: "乗車後" }, METH = { in_person: "対�
 const FIELD = { note: "点検・その他", instruction: "指示事項", method: "確認方法", vehicle: "車両", alcohol_mg_per_l: "結果 mg/L", kind: "種別" };
 const when = iso => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 async function loadRecords() {
-  const m = $("month").value; $("print").href = `book.html?m=${m}`;
+  const m = $("month").value; $("print").href = `book.html?m=${m}${demo ? "&demo" : ""}`;
   recs = await api.book(m); loadIncidents();
   $("rtable").tBodies[0].innerHTML = recs.map((r, i) => `<tr><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
@@ -540,10 +541,21 @@ async function start() {
 }
 
 if (!live) { $("demo-note").hidden = false; $("demo-note").textContent = "config.js にサーバーの設定がありません。"; }
+else if (demo) {
+  // A banner that says what this is, and a way out. Writes come back with 体験モードのため保存されません。
+  document.body.classList.add("demo-on");
+  $("demo-note").hidden = false;
+  $("demo-note").innerHTML = `<b>体験モード</b>サンプルの会社です。操作は自由に試せますが、保存はされません。<button class="link" id="demoend">体験を終える</button>`;
+  $("demoend").onclick = () => { sessionStorage.removeItem("kfDemo"); location.href = location.pathname; };
+  $("signout").hidden = false; $("signout").textContent = "体験を終える";
+  $("signout").addEventListener("click", () => $("demoend").click());
+  start();
+}
 else {
   $("signout").hidden = false;
   $("signout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
   sb.auth.getSession().then(({ data }) => data.session ? start() : $("login").showModal());
+  $("ldemo").addEventListener("click", () => { sessionStorage.setItem("kfDemo", "1"); location.reload(); });
   $("lnew").addEventListener("change", e => { $("lnewf").hidden = !e.target.checked; });
   $("lform").addEventListener("submit", async e => {
     e.preventDefault();
