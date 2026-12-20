@@ -1,7 +1,7 @@
 /* Kaidō Fleet legal pages: plain reading layout, same type and colours as the dashboard */
 :root{color-scheme:light dark;--text:light-dark(#141516,#ececec);--muted:light-dark(#5e6163,#9a9ea2);--bg:light-dark(#fff,#000);--line:light-dark(#e4e5e7,#2a2b2e)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.8 "IBM Plex Sans JP","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.8 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic UI","Meiryo",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:720px;margin:0 auto;padding:48px 24px 96px}
 header a{color:var(--muted);text-decoration:none;font-size:14px}
 h1{font-size:28px;line-height:1.35;margin:24px 0 6px}

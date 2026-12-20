@@ -41,6 +41,9 @@
       if (j.kind === "emergency") j.window_start = n.eta;
       return { data: { vehicle: n.vehicle, driver: n.driver }, error: null };
     }
+    // 速度超過のルール can be changed in the demo too (kept until the page reloads)
+    if (name === "speed_rule") return { data: { ...(s.speedRule ||= { margin_kmh: 10, min_seconds: 10 }) }, error: null };
+    if (name === "set_speed_rule") { s.speedRule = { margin_kmh: args.p_margin_kmh, min_seconds: args.p_min_seconds }; return { data: { ...s.speedRule }, error: null }; }
     if (k in s.rpc) return { data: clone(s.rpc[k]), error: null };
     if (name in READS) return { data: clone(READS[name]), error: null };
     return { data: null, error: NO };

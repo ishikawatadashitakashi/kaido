@@ -6,10 +6,8 @@
 <meta name="robots" content="noindex">
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=18" rel="stylesheet">
+<link href="style.css?v=19" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -136,6 +134,13 @@
    <button class="btn">追加</button>
   </form>
   <div class="scroll"><table id="dtable" class="stack"><thead><tr><th>検知器</th><th>種類</th><th>型式・番号</th><th>最終点検</th><th>センサー交換</th><th class="num">使用回数</th><th></th></tr></thead><tbody></tbody></table></div>
+   <div class="title sec"><div><h2>速度超過のルール</h2><p class="sub">何 km/h 以上こえて、何秒続いたら速度超過にするかを決めます。新しい運転から適用されます。</p></div></div>
+  <form id="sform" class="card form">
+   <label>制限速度をこえる幅<span class="unit-in"><input id="smargin" type="number" min="0" max="40" step="1" value="10" required><i>km/h 以上</i></span></label>
+   <label>続いた時間<span class="unit-in"><input id="ssec" type="number" min="0" max="300" step="5" value="10" required><i>秒 以上</i></span></label>
+   <button class="btn">保存</button>
+   <p class="rule" id="srule"></p>
+  </form>
    <div class="title sec"><div><h2>休日</h2><p class="sub">祝日・年末年始・会社の休みの日は、点検がなくても「未実施」になりません。休みの日に運転すると「休日出勤」と表示されます。</p></div><button class="btn ghost" id="hjp">祝日・年末年始を入れる</button></div>
   <form id="hform" class="card form">
    <label>日付<input id="hday" type="date" required></label>
@@ -277,7 +282,7 @@
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=15"></script>
-<script src="demo/demo-mode.js?v=15"></script>
-<script src="app.js?v=16"></script>
+<script src="demo/demo-mode.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
