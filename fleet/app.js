@@ -585,10 +585,14 @@ async function loadInsights() {
       + kp("時間どおりに到着", sv.on_time_pct, "%", "約束した訪問枠の中で到着")
       + kp("1回で直った修理", sv.ftf_pct, "%", "部品待ちで再訪問しなかった割合")
       + kp("緊急の到着まで", sv.em_median_min, "分", `中央値・2時間以内 ${sv.em_within_2h_pct ?? "—"}%（${sv.emergencies}件）`);
-    const bv = (sv.by_van || []).sort((a, b) => vanNo(a.van) - vanNo(b.van)), mxh = Math.max(...bv.map(v => +v.site_h + +v.drive_h), 1);
-    $("svtable").tBodies[0].innerHTML = bv.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.van)}</td><td class="num">${v.jobs}</td>
-      <td><span class="tbar" title="現場 ${v.site_h}時間・移動 ${v.drive_h}時間"><i style="width:${Math.round(100 * v.site_h / mxh)}px;background:${esc(v.ink)}"></i><i class="mv" style="width:${Math.round(100 * v.drive_h / mxh)}px"></i><span>${Math.round(v.site_h)}h / ${Math.round(v.drive_h)}h</span></span></td>
-      <td class="num${v.on_time_pct < 90 ? " wa" : ""}">${v.on_time_pct}<small>%</small></td></tr>`).join("");
+    // By person: technicians move between vans, and the company manages people, not vans.
+    const bp = (sv.by_person || []).slice().sort((a, b) => b.jobs - a.jobs), mxh = Math.max(...bp.map(v => +v.site_h + +v.drive_h), 1);
+    $("svtable").tBodies[0].innerHTML = bp.map(v => `<tr><td><b>${esc(v.name)}</b>${v.vans ? `<br><small>${esc(v.vans)}</small>` : ""}</td><td class="num">${v.jobs}</td>
+      <td><span class="tbar" title="現場 ${v.site_h}時間・移動 ${v.drive_h}時間"><i style="width:${Math.round(100 * v.site_h / mxh)}px"></i><i class="mv" style="width:${Math.round(100 * v.drive_h / mxh)}px"></i><span>${Math.round(v.site_h)}h / ${Math.round(v.drive_h)}h</span></span></td>
+      <td class="num">${v.avg_site_min ?? "—"}<small>分</small></td>
+      <td class="num${v.ftf_pct != null && v.ftf_pct < 80 ? " wa" : ""}">${v.ftf_pct ?? "—"}<small>${v.ftf_pct != null ? "%" : ""}</small></td>
+      <td class="num${v.on_time_pct < 90 ? " wa" : ""}">${v.on_time_pct}<small>%</small></td>
+      <td class="num${v.speeding > 0 ? " wa" : ""}">${v.speeding}<small>回</small></td></tr>`).join("");
     $("repeat").innerHTML = (sv.repeat_sites || []).map(r => `<a class="spot" href="#sites" data-site="${esc(r.location_id)}"><b>${esc(r.site)}</b><span>修理 ${r.repairs}回</span></a>`).join("") || `<p class="empty">くり返し故障している現場はありません。</p>`;
   }
   const st = st0.filter(v => v.days > 0).sort(byVan), max = Math.max(...st.map(v => +v.km_per_stop || 0), 0.01);
@@ -806,6 +810,8 @@ function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   document.querySelectorAll(".view").forEach(s => s.hidden = s.id !== "v-" + v);
   document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
+  // A new page starts at its top, so the scroll never carries over from a longer page.
+  if (route.last !== v) { scrollTo(0, 0); route.last = v; }
   // Loading: a thin bar under the top bar. Error: a line in the view with a retry, never a blank page.
   const sec = $("v-" + v); sec.querySelector(".loaderr")?.remove();
   document.body.classList.add("busy");

@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=20" rel="stylesheet">
+<link href="style.css?v=22" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -156,7 +156,7 @@
   <div class="ins">
    <div class="card">
     <div class="ch"><h2>技術者ごとの30日</h2><span class="mut">現場 / 移動の時間</span></div>
-    <div class="scroll"><table id="svtable"><thead><tr><th>車両</th><th class="num">作業</th><th>現場と移動</th><th class="num">時間どおり</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table id="svtable"><thead><tr><th>技術者</th><th class="num">作業</th><th>現場と移動</th><th class="num">平均</th><th class="num">初回で完了</th><th class="num">時間どおり</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
    </div>
    <div class="card">
     <div class="ch"><h2>故障がくり返す現場</h2><span class="mut">30日で修理2回以上・入替の提案先</span></div>
@@ -283,6 +283,6 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=15"></script>
 <script src="demo/demo-mode.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

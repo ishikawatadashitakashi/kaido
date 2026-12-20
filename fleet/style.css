@@ -420,3 +420,30 @@ h2{font-size:16px;font-weight:700;line-height:1.25}
 .kp p{font-size:12px}
 @media (min-width:1150px) and (min-height:560px){ #v-today .kp dd{font-size:20px} }
 .card{background:var(--panel)}
+/* Nothing hides behind a sideways scroll: tables fit their panel, two-column layouts stack until there is room. */
+th,td{padding:0 12px}
+thead th{white-space:normal;line-height:1.3}
+#rtable td:nth-child(5),#rtable td:nth-child(6),#rtable td:nth-child(8),#rtable td:nth-child(9){white-space:normal;line-height:1.4;padding-top:8px;padding-bottom:8px}
+#rtable td:nth-child(9){min-width:140px}
+#stable td:first-child{white-space:normal}
+.chips{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding-right:0}
+@media (max-width:1599px){
+  .sites,.jobs{grid-template-columns:minmax(0,1fr)}
+  #sdetail:has(.empty){display:none}
+  .sites #sdetail{order:-1}
+  #jdetail:has(.empty){display:none}
+}
+@media (max-width:1299px){
+  .ins{grid-template-columns:minmax(0,1fr)}
+  .today{grid-template-columns:minmax(0,1fr)!important}
+  .today{grid-template-areas:"map" "board" "rail"!important}
+}
+.tbar i:not(.mv){background:var(--accent)}
+#svtable th{white-space:nowrap}
+#svtable .tbar span{display:none}
+@media (min-width:1300px){ .ins{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)} }
+
+/* The page ends where its content ends: no stretch below the sheet on any page. */
+html{background:var(--frame)}
+body{min-height:100vh;min-height:100dvh}
+.mapwrap,.jm{overflow:hidden;contain:layout paint}
