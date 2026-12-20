@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=28" rel="stylesheet">
+<link href="style.css?v=29" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -109,6 +109,19 @@
    <div class="scroll"><table id="ptable"><thead><tr><th><input type="checkbox" id="pall" aria-label="すべて選ぶ" checked></th><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th class="num">結果 mg/L</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
+   <div class="ch"><h2>今日のチェック漏れ</h2><span class="mut" id="lateinfo"></span></div>
+   <div class="scroll"><table id="ltable" class="stack"><thead><tr><th>ドライバー</th><th>車両</th><th>未実施</th><th class="num">経過</th><th>連絡</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="card">
+   <div class="ch"><h2>一斉指示</h2><span class="mut">過去30日</span></div>
+   <form id="iform2" class="form one">
+    <label>指示事項<textarea id="itext" rows="2" required maxlength="500" placeholder="例：本日は降雪のため、速度を控えめに。チェーンを積んでから出発してください。"></textarea></label>
+    <label>送り先<select id="itarget"><option value="">全員</option></select></label>
+    <button class="btn">送信</button>
+   </form>
+   <div class="list" id="ilog"></div>
+  </div>
+  <div class="card">
    <div class="ch"><h2>運転後のチェックが未実施</h2><span class="mut">過去30日</span></div>
    <div class="list" id="missing"></div>
   </div>
@@ -145,6 +158,16 @@
    <label>継続時間<span class="unit-in"><input id="ssec" type="number" min="0" max="300" step="5" value="10" required><i>秒 以上</i></span></label>
    <button class="btn">保存</button>
    <p class="rule" id="srule"></p>
+  </form>
+   <div class="title sec"><div><h2>点呼の目安</h2><details class="tip"><summary aria-label="説明"></summary><p>社内の目安です。法令で決められた時間ではありません。確認までの目安を過ぎたチェックは、まとめて確認できず、1件ずつ「事後確認」として記録簿に残ります。</p></details></div></div>
+  <form id="crform" class="card form">
+   <label>確認までの目安<span class="unit-in"><input id="cwin" type="number" min="5" max="240" step="5" required><i>分以内</i></span></label>
+   <label>未実施の通知<span class="unit-in"><input id="cremind" type="number" min="5" max="240" step="5" required><i>分後に本人へ</i></span></label>
+   <label>管理者への連絡<span class="unit-in"><input id="cesc" type="number" min="5" max="240" step="5" required><i>分後</i></span></label>
+   <label>運転後チェックの期限<input id="cpost" type="time" required></label>
+   <label>位置情報の保存<span class="unit-in"><input id="ckeep" type="number" min="30" max="1095" step="1" required><i>日</i></span></label>
+   <button class="btn">保存</button>
+   <p class="rule" id="crule"></p>
   </form>
    <div class="title sec"><div><h2>休日</h2><details class="tip"><summary aria-label="説明"></summary><p>祝日・年末年始・会社の休みの日は、点検がなくても「未実施」になりません。休みの日に運転すると「休日出勤」と表示されます。</p></details></div><button class="btn ghost" id="hjp">祝日・年末年始を入れる</button></div>
   <form id="hform" class="card form">
@@ -208,9 +231,9 @@
    <p class="code" id="icode" hidden></p>
   </form>
   <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
-  <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div></div>
-  <form id="sform" class="card form">
+  <form id="mform" class="card form">
    <label>名前<select id="suser" required></select></label>
    <label>役職<select id="srole"><option value="manager">安全運転管理者</option><option value="deputy">副安全運転管理者</option></select></label>
    <label>選任日<input id="sfrom" type="date" required></label>
@@ -221,6 +244,17 @@
  </section>
 </main>
 
+<dialog id="licdlg">
+ <form method="dialog" id="lform">
+  <h2 id="ltitle">運転免許</h2>
+  <p class="mut">番号は下4桁だけを保存します。免許証の原本を目で確認した日を入れてください。</p>
+  <label>免許証番号（下4桁）<input id="lnum" inputmode="numeric" maxlength="12" placeholder="1234"></label>
+  <label>種類<select id="lclass"><option value="普通">普通</option><option value="準中型">準中型</option><option value="中型">中型</option><option value="大型">大型</option></select></label>
+  <label>有効期限<input id="lexp" type="date" required></label>
+  <label>確認した日<input id="lchk" type="date"></label>
+  <div class="row end"><button class="btn ghost" type="button" id="lcancel">キャンセル</button><button class="btn">保存</button></div>
+ </form>
+</dialog>
 <dialog id="namedlg">
  <form method="dialog" id="nform">
   <h2>氏名</h2>
@@ -287,8 +321,8 @@
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=19"></script>
+<script src="demo/demo-mode.js?v=30"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
