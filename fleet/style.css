@@ -101,15 +101,17 @@ label input,label textarea{margin-top:6px;font-weight:400}
  #v-today .kp dl{display:flex;align-items:baseline;gap:10px;margin:0}
  #v-today .kp dd{margin:0;font-size:22px}
  #v-today .kp p{margin:0}
- .today{flex:1;min-height:0;grid-template-columns:minmax(0,592px) minmax(300px,1fr);grid-template-rows:minmax(0,1fr)}
+ .today{flex:1;min-height:0;grid-template-columns:minmax(0,620px) minmax(300px,1fr);grid-template-rows:minmax(0,1fr)}
  .boardcard .scroll{flex:1;min-height:0;overflow:auto}
  #board th,#board td{height:auto;padding-top:0;padding-bottom:0}
  #board{height:100%}
  #board thead th{height:28px}
  #board tbody td{height:28px}
- .side{min-height:0;grid-template-rows:minmax(160px,1fr) auto}
+ #board .strip{width:96px}
+ #board th,#board td{padding-left:6px;padding-right:6px}
+ .side{min-height:0;grid-template-rows:minmax(220px,1.5fr) minmax(0,1fr)}
  .mapwrap{height:auto}
- .rail{max-height:min(260px,36vh);overflow:auto}
+ .rail{min-height:0;overflow:auto}
 }
 @media (min-width:1500px){ .today{grid-template-columns:minmax(0,680px) minmax(0,1fr)} #board .strip{width:150px} }
 .chips{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}.chips::-webkit-scrollbar{display:none}
