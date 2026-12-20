@@ -85,9 +85,12 @@ async function boot() {
   if (!m || m.role === "driver") return fail("管理者のアカウントでログインした端末でのみ使えます。", true);
   me = m;
   // This tablet now stays on this page: the dashboard sends it back here until a manager's PIN unlocks it.
-  if (!demo) localStorage.setItem("kf.kiosk", "1");
   const { data: c } = await sb.from("companies").select("name").single(); $("co").textContent = c?.name || "";
-  await reload(); names();
+  await reload();
+  // Without a manager PIN nobody could confirm or unlock, so the tablet does not lock until one exists.
+  if (!confirmers.length) return fail("先に管理者の暗証番号を登録してください（ダッシュボードの「設定」→「事務所の端末」）。", true);
+  if (!demo) localStorage.setItem("kf.kiosk", "1");
+  names();
 }
 async function reload() {
   const y = new Date(Date.now() - 864e5).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
@@ -101,6 +104,8 @@ async function reload() {
   confirmers = demo ? [{ user_id: me.user_id, name: "佐藤 一郎", role: "安全運転管理者" }, { user_id: "x2", name: "高橋 誠", role: "副安全運転管理者" }]
     : ((await sb.rpc("office_confirmers")).data || []);
 }
+const WRONG = "暗証番号が違います。5回まちがえると15分間使えません。";
+const LOCKED = "この暗証番号はロック中です。別の管理者を選ぶか「確認はあとで」で記録し、点呼ページで確認してください。";
 // PIN pad shared by the confirm step and 端末を終了.
 function pinPad(id) { return `<div class="pin" id="${id}d"><i></i><i></i><i></i><i></i></div><div class="pad" id="${id}">${["1","2","3","4","5","6","7","8","9","","0","⌫"].map(k => k ? `<button data-k="${k}">${k}</button>` : "<span></span>").join("")}</div>`; }
 function bindPin(id, onChange) {
@@ -111,7 +116,6 @@ function bindPin(id, onChange) {
 }
 function who(list, sel) { return `<div class="seg" id="who">${list.map(c => `<button data-c="${esc(c.user_id)}" class="${c.user_id === sel ? "on" : ""}">${esc(c.name)}</button>`).join("")}</div>`; }
 $("exit").onclick = () => {
-  if (!confirmers.length) { if (confirm("この端末の事務所チェックを終了しますか？")) { localStorage.removeItem("kf.kiosk"); location.href = "./"; } return; }
   let sel = null, pin = "";
   $("app").innerHTML = `<h1>端末を終了</h1><p class="sub">管理者がご自分の名前を選び、暗証番号を入れてください。</p>${who(confirmers, sel)}
     <div style="margin-top:20px">${pinPad("xp")}</div><p class="msg" id="err" hidden></p>
@@ -121,9 +125,9 @@ $("exit").onclick = () => {
   const pad = bindPin("xp", v => { pin = v; ok(); });
   $("back").onclick = names;
   $("go").onclick = async () => {
-    const r = demo ? { data: true } : await sb.rpc("office_unlock", { p_user: sel, p_pin: pin });
-    if (r.data === true) { localStorage.removeItem("kf.kiosk"); location.href = demo ? "./?demo" : "./"; return; }
-    $("err").hidden = false; $("err").textContent = "暗証番号が違います。5回まちがえると15分間使えません。"; pad.clear();
+    const r = demo ? { data: "ok" } : await sb.rpc("office_unlock", { p_user: sel, p_pin: pin });
+    if (r.data === "ok") { localStorage.removeItem("kf.kiosk"); location.href = demo ? "./?demo" : "./"; return; }
+    $("err").hidden = false; $("err").textContent = r.data === "locked" ? "この暗証番号はロック中です。別の管理者を選んでください。" : WRONG; pad.clear();
   };
 };
 function fail(t, link) { if (link) localStorage.removeItem("kf.kiosk"); $("app").innerHTML = `<h1>${esc(t)}</h1>${link ? `<p class="sub"><a href="./">ダッシュボードを開く</a></p>` : ""}`; }
@@ -234,7 +238,7 @@ async function save() {
         p_photo_path: st.path, p_feeling_ok: st.feel, p_inspection: insp, p_confirm_by: st.by, p_pin: st.by ? st.pin : null });
       if (error) throw error; res = data;
     }
-    if (!res.saved) { $("err").hidden = false; $("err").textContent = "暗証番号が違います。5回まちがえると15分間使えません。"; st.pad && st.pad.clear(); btn.textContent = label; return; }
+    if (!res.saved) { $("err").hidden = false; $("err").textContent = res.locked ? LOCKED : WRONG; st.pad && st.pad.clear(); btn.textContent = label; return; }
   } catch (err) { $("err").hidden = false; $("err").textContent = `記録できませんでした：${err.message || err}`; btn.disabled = false; btn.textContent = label; return; }
   const kind = st.kind === "pre" ? "運転前" : "運転後";
   $("app").innerHTML = res.clean

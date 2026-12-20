@@ -708,7 +708,7 @@ async function loadInsights() {
   $("ratebox").hidden = !rt || !rt.n;
   if (rt && rt.n) {
     const pc = n => Math.round(100 * n / rt.n);
-    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（完了 ${rt.asked}件のうち）` : ""}</span></p>`
+    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（リンクを送った完了 ${rt.asked}件のうち）` : ""}${rt.changed ? `・管理者の訂正 ${rt.changed}件` : ""}</span></p>`
       + (rt.low || []).map(l => `<div><div><b>${esc(l.site)}</b><p>${md(l.at.slice(0, 10))}・${esc(l.kind)}・${esc(l.tech || "")}${l.note ? `・${esc(l.note)}` : ""}</p></div><span class="pill">不満</span></div>`).join("");
   }
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
@@ -766,8 +766,8 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
-  async pinSet() { if (demo) return false; const { data } = await sb.rpc("my_pin_set"); return !!data; },
-  async setPin(p) { const { error } = await sb.rpc("set_my_pin", { p_pin: p }); if (error) throw error; },
+  async pinState() { if (demo) return { state: "none" }; const { data } = await sb.rpc("my_pin_state"); return data || { state: "none" }; },
+  async setPin(p, old) { const { data, error } = await sb.rpc("set_my_pin", { p_pin: p, p_old: old || null }); if (error) throw error; return data; },
   async ratings(f, t) { if (demo) return { n: 52, good: 46, ok: 5, bad: 1, asked: 61, low: [{ site: "らーめん 銀杏", at: "2026-12-16T05:20:00Z", kind: "修理", tech: "加藤 さくら", note: "部品取り寄せのため再訪問" }] };
     const { data, error } = await sb.rpc("rating_stats", { p_from: f, p_to: t }); if (error) throw error; return data; },
   async jobReport(id) {
@@ -1070,11 +1070,18 @@ else {
 }
 // 事務所の端末: each manager's own 4-digit PIN for confirming on the office tablet.
 {
-  const show = async () => { const set = await api.pinSet().catch(() => false); document.getElementById("pinrule").textContent = set ? "登録済みです。変更するときは新しい番号を入れて保存してください。" : "まだ登録されていません。"; };
+  const show = async () => {
+    const st = await api.pinState().catch(() => ({ state: "none" })), has = st.state !== "none";
+    document.getElementById("pinoldl").hidden = !has;
+    document.getElementById("pinrule").textContent = st.state === "locked"
+      ? (st.until ? `まちがいが続いたため、${new Date(st.until).toLocaleTimeString("ja-JP", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}までロックされています。` : "まちがいが20回になったためロックされています。ログアウトしてパスワードでログインし直し、新しい番号を設定してください。")
+      : has ? "登録済みです。変更するときは今の番号と新しい番号を入れてください。忘れたときは、パスワードでログインし直してから10分以内なら今の番号なしで設定できます。" : "まだ登録されていません。登録すると、事務所の端末が使えるようになります。"; };
   addEventListener("hashchange", () => { if (location.hash === "#settings") show(); });
   if (location.hash === "#settings") show();
   document.getElementById("pinform").addEventListener("submit", async e => { e.preventDefault();
-    try { await api.setPin(document.getElementById("pin").value); e.target.reset(); show(); } catch (err) { alertErr(err); } });
+    try { const r = await api.setPin(document.getElementById("pin").value, document.getElementById("pinold").value);
+      if (r && r !== "ok") { document.getElementById("pinrule").textContent = r === "locked" ? "ロック中のため変更できません。パスワードでログインし直してから設定してください。" : "今の暗証番号が違います。"; return; }
+      e.target.reset(); show(); } catch (err) { alertErr(err); } });
 }
 }
 

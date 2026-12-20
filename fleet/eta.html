@@ -27,6 +27,11 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0}
 dt{color:var(--muted);font-size:14px} dd{margin:0}
 .note{color:var(--muted);font-size:13px;margin:16px 0 0}
 footer{color:var(--muted);font-size:12px;margin-top:32px}
+.rate h2{font-size:16px;margin:0 0 12px}
+.rate .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.rate button{font:inherit;font-size:16px;min-height:48px;border-radius:6px;border:1px solid var(--border);background:var(--sheet);color:var(--text);cursor:pointer}
+.rate button:active{background:var(--ground)}
+.rate p{margin:0;color:var(--muted)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -36,6 +41,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px}
 <p class="sub" id="sub"></p>
 <div class="card" id="etabox" hidden><div class="eta"><b id="eta"></b><span id="left"></span></div></div>
 <div class="card" id="stepbox" hidden><ol id="steps"></ol></div>
+<div class="card rate" id="rate" hidden><h2>今回の対応はいかがでしたか</h2><div class="opts" id="opts"><button data-r="3">満足</button><button data-r="2">ふつう</button><button data-r="1">不満</button></div><p id="thanks" hidden>ご回答ありがとうございました。</p></div>
 <div class="card" id="detail" hidden><dl id="dl"></dl></div>
 <p class="note" id="note" hidden>到着の時刻は道路の状況により前後します。この画面は1分ごとに新しくなります。</p>
 <footer>Kaidō Fleet</footer>
@@ -64,7 +70,7 @@ function render(d) {
     document.title = "このリンクは使えません";
     $("head").textContent = "このリンクは使えません";
     $("sub").textContent = "作業が完了してから時間がたったか、リンクの期限が切れています。ご不明な点は担当の会社へお問い合わせください。";
-    ["etabox", "stepbox", "detail", "note"].forEach(id => $(id).hidden = true); return;
+    ["etabox", "stepbox", "detail", "note", "rate"].forEach(id => $(id).hidden = true); return;
   }
   const who = d.tech ? `担当の${esc(d.tech)}` : "担当者";
   const win = d.window_start && d.window_end ? `${hm(d.window_start)}〜${hm(d.window_end)}` : "";
@@ -96,7 +102,18 @@ function render(d) {
     .filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   $("detail").hidden = false;
   $("note").hidden = !["on_the_way", "next", "scheduled", "arranging"].includes(d.state);
+  // After 完了: one tap, once. Only the customer answers here; the technician's phone does not ask.
+  $("rate").hidden = d.state !== "done";
+  $("opts").hidden = !!d.rated; $("thanks").hidden = !d.rated;
 }
+$("opts").onclick = async e => {
+  const b = e.target.closest("[data-r]"); if (!b) return;
+  $("opts").querySelectorAll("button").forEach(x => x.disabled = true);
+  let ok = q.has("demo");
+  if (!ok && sb) { const { data } = await sb.rpc("rate_by_token", { p_token: token, p_rating: +b.dataset.r }); ok = !!data?.ok; }
+  if (ok) { $("opts").hidden = true; $("thanks").hidden = false; }
+  else { $("opts").querySelectorAll("button").forEach(x => x.disabled = false); $("thanks").hidden = false; $("thanks").textContent = "送れませんでした。もう一度お試しください。"; }
+};
 
 let sb = null;
 async function load() {

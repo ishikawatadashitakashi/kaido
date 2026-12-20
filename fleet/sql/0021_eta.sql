@@ -69,7 +69,9 @@ begin
     'window_start', j.window_start, 'window_end', j.window_end,
     -- Rounded up to 5 minutes so it reads as an estimate.
     'eta', case when eta is null then null else to_timestamp(ceil(extract(epoch from eta) / 300) * 300) end,
-    'arrived_at', j.arrived_at, 'finished_at', j.finished_at, 'checked_at', now());
+    'arrived_at', j.arrived_at, 'finished_at', j.finished_at, 'checked_at', now(),
+    -- After 完了 the page asks for one answer (0023); read through jsonb so this file runs on its own too.
+    'rated', (to_jsonb(j) ->> 'rating') is not null);
 end $$;
 revoke all on function job_eta(text) from public;
 grant execute on function job_eta(text) to anon, authenticated;

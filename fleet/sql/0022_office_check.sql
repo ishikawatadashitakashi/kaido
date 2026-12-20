@@ -7,54 +7,90 @@
 -- Also closes an older gap: a check row can no longer arrive with a confirmation already filled in.
 -- Needs pgcrypto (Supabase: schema extensions). Safe to run more than once.
 
--- ---------- Manager PINs (hash only; 5 wrong tries lock that PIN for 15 minutes) ----------
+-- ---------- Manager PINs (hash only) ----------
+-- 5 wrong tries lock the PIN for 15 minutes and tell the managers. 20 wrong tries in total lock it until
+-- its owner sets a new one after signing in with their password again.
+-- Changing a PIN needs the current PIN, or a password sign-in in the last 10 minutes (for a forgotten PIN).
+alter type alert_kind add value if not exists 'pin_lock';
 create table if not exists manager_pins (
   user_id uuid primary key references members (user_id) on delete cascade,
   company_id uuid not null references companies on delete cascade,
   pin_hash text not null,
   failed int not null default 0,
+  total_failed int not null default 0,
   locked_until timestamptz,
   updated_at timestamptz not null default now()
 );
+alter table manager_pins add column if not exists total_failed int not null default 0;
 alter table manager_pins enable row level security;   -- no policies: only the functions below touch it
 revoke all on manager_pins from anon, authenticated;
 
-create or replace function set_my_pin(p_pin text) returns void
+-- True when this session signed in with a password in the last 10 minutes (Supabase puts it in the JWT's amr).
+create or replace function fresh_password_signin() returns boolean
+language sql stable set search_path = public as $$
+  select exists (select 1 from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]')) a
+                  where a ->> 'method' = 'password' and (a ->> 'timestamp')::bigint > extract(epoch from now()) - 600);
+$$;
+
+drop function if exists set_my_pin(text);
+-- Returns 'ok', or 'bad' / 'locked' for a wrong current PIN (no exception, so the wrong try is counted).
+create or replace function set_my_pin(p_pin text, p_old text default null) returns text
 language plpgsql security definer set search_path = public, extensions as $$
+declare r text;
 begin
   if not is_manager() then raise exception '管理者のみ設定できます'; end if;
   if p_pin is null or p_pin !~ '^[0-9]{4}$' then raise exception '暗証番号は数字4桁にしてください'; end if;
   if p_pin in ('0000', '1111', '1234', '2222', '9999', '4321') then raise exception '推測されやすい番号は使えません'; end if;
+  if exists (select 1 from manager_pins where user_id = auth.uid()) and not fresh_password_signin() then
+    r := pin_check(auth.uid(), p_old);
+    if r <> 'ok' then return r; end if;
+  end if;
   insert into manager_pins (user_id, company_id, pin_hash) values (auth.uid(), my_company(), crypt(p_pin, gen_salt('bf')))
-  on conflict (user_id) do update set pin_hash = excluded.pin_hash, failed = 0, locked_until = null, updated_at = now();
+  on conflict (user_id) do update set pin_hash = excluded.pin_hash, failed = 0, total_failed = 0, locked_until = null, updated_at = now();
+  return 'ok';
 end $$;
-revoke all on function set_my_pin(text) from public, anon;
-grant execute on function set_my_pin(text) to authenticated;
+revoke all on function set_my_pin(text, text) from public, anon;
+grant execute on function set_my_pin(text, text) to authenticated;
 
-create or replace function my_pin_set() returns boolean
+-- 'none' (no PIN yet), 'ok', or 'locked' (with until; null until = needs a new PIN).
+drop function if exists my_pin_set();
+create or replace function my_pin_state() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from manager_pins where user_id = auth.uid());
+  select coalesce((select jsonb_build_object('state', case when locked_until > now() then 'locked' else 'ok' end,
+                                             'until', case when locked_until < 'infinity' then locked_until end)
+                     from manager_pins where user_id = auth.uid()), '{"state":"none"}');
 $$;
-revoke all on function my_pin_set() from public, anon;
-grant execute on function my_pin_set() to authenticated;
+revoke all on function my_pin_state() from public, anon;
+grant execute on function my_pin_state() to authenticated;
 
--- Internal: checks a PIN and counts wrong tries. Not callable from the app.
-create or replace function pin_ok(p_user uuid, p_pin text) returns boolean
+-- Internal: 'ok', 'bad' or 'locked'; counts wrong tries. Not callable from the app.
+drop function if exists pin_ok(uuid, text);
+create or replace function pin_check(p_user uuid, p_pin text) returns text
 language plpgsql security definer set search_path = public, extensions as $$
-declare r manager_pins;
+declare r manager_pins; who text;
 begin
   select * into r from manager_pins where user_id = p_user and company_id = my_company();
-  if r.user_id is null or (r.locked_until is not null and r.locked_until > now()) then return false; end if;
+  if r.user_id is null then return 'bad'; end if;
+  if r.locked_until is not null and r.locked_until > now() then return 'locked'; end if;
   if r.pin_hash = crypt(coalesce(p_pin, ''), r.pin_hash) then
     update manager_pins set failed = 0, locked_until = null where user_id = p_user;
-    return true;
+    return 'ok';
   end if;
-  update manager_pins set failed = r.failed + 1,
-         locked_until = case when r.failed + 1 >= 5 then now() + interval '15 minutes' end
+  update manager_pins set failed = r.failed + 1, total_failed = r.total_failed + 1,
+         locked_until = case when r.total_failed + 1 >= 20 then 'infinity'::timestamptz
+                             when r.failed + 1 >= 5 then now() + interval '15 minutes' end
    where user_id = p_user;
-  return false;
+  if r.failed + 1 >= 5 then
+    select display_name into who from members where user_id = p_user;
+    insert into alerts (company_id, kind, ref_id, title, body)
+    values (r.company_id, 'pin_lock', p_user, format('%sさんの暗証番号がロックされました', who),
+            case when r.total_failed + 1 >= 20
+                 then '事務所の端末で20回まちがえたため、本人がパスワードでログインし直して新しい暗証番号を設定するまで使えません。'
+                 else '事務所の端末で5回続けてまちがえたため、15分間使えません。心当たりがなければ端末の周りを確認してください。' end);
+  end if;
+  return case when r.failed + 1 >= 5 then 'locked' else 'bad' end;
 end $$;
-revoke all on function pin_ok(uuid, text) from public, anon, authenticated;
+revoke all on function pin_check(uuid, text) from public, anon, authenticated;
 
 -- Managers who can confirm on the tablet (they have set a PIN). Manager session only.
 create or replace function office_confirmers() returns table (user_id uuid, name text, role text)
@@ -67,12 +103,13 @@ $$;
 revoke all on function office_confirmers() from public, anon;
 grant execute on function office_confirmers() to authenticated;
 
--- Leaving the locked check page: any manager's own PIN.
-create or replace function office_unlock(p_user uuid, p_pin text) returns boolean
+-- Leaving the locked check page: any manager's own PIN. Returns 'ok', 'bad' or 'locked'.
+drop function if exists office_unlock(uuid, text);
+create or replace function office_unlock(p_user uuid, p_pin text) returns text
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_manager() then return false; end if;
-  return pin_ok(p_user, p_pin);
+  if not is_manager() then return 'bad'; end if;
+  return pin_check(p_user, p_pin);
 end $$;
 revoke all on function office_unlock(uuid, text) from public, anon;
 grant execute on function office_unlock(uuid, text) to authenticated;
@@ -93,10 +130,18 @@ drop trigger if exists checks_no_self_confirm on checks;
 create trigger checks_no_self_confirm before insert on checks for each row execute function checks_no_self_confirm();
 
 -- A photo is evidence for one check only.
-do $$ begin
-  if not exists (select 1 from checks where face_photo_path is not null group by face_photo_path having count(*) > 1) then
-    create unique index if not exists checks_photo_once on checks (face_photo_path) where face_photo_path is not null;
-  end if;  -- sample data with a shared placeholder photo: office_check still refuses a used path itself
+-- Sample rows that share a placeholder photo can't be changed (records are frozen), so the index starts
+-- after the last of them: every real check from now on is covered.
+do $$ declare cut timestamptz;
+begin
+  if exists (select 1 from pg_indexes where indexname = 'checks_photo_once') then return; end if;
+  select max(checked_at) into cut from checks where face_photo_path in
+    (select face_photo_path from checks where face_photo_path is not null group by 1 having count(*) > 1);
+  if cut is null then
+    create unique index checks_photo_once on checks (face_photo_path) where face_photo_path is not null;
+  else
+    execute format('create unique index checks_photo_once on checks (face_photo_path) where face_photo_path is not null and checked_at > %L::timestamptz', cut);
+  end if;
 end $$;
 
 -- ---------- The check itself ----------
@@ -106,7 +151,7 @@ create or replace function office_check(p_driver uuid, p_vehicle uuid, p_kind ch
   p_confirm_by uuid default null, p_pin text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare co uuid := my_company(); id uuid; clean boolean; insp_ok boolean; conf boolean := false;
-        cname text; crole text;
+        cname text; crole text; pin text;
 begin
   if not is_manager() then raise exception '管理者のアカウントでログインした端末でのみ使えます'; end if;
   if not exists (select 1 from members where user_id = p_driver and company_id = co and coalesce(active, true)) then raise exception 'ドライバーが見つかりません'; end if;
@@ -126,9 +171,10 @@ begin
     if not exists (select 1 from members where user_id = p_confirm_by and company_id = co and role in ('manager', 'admin') and coalesce(active, true)) then
       raise exception '確認する管理者が見つかりません';
     end if;
-    if not pin_ok(p_confirm_by, p_pin) then
+    pin := pin_check(p_confirm_by, p_pin);
+    if pin <> 'ok' then
       -- Nothing is saved; the wrong try is counted (no exception, so the count is kept).
-      return jsonb_build_object('saved', false, 'pin', false);
+      return jsonb_build_object('saved', false, 'pin', false, 'locked', pin = 'locked');
     end if;
   end if;
 
