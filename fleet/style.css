@@ -400,3 +400,23 @@ td.num,#board td.num{font-weight:600}
 /* 速度超過のルール */
 .unit-in{display:flex;align-items:center;gap:8px;margin-top:6px}.unit-in input{margin:0;width:96px;font-weight:600;font-size:16px}.unit-in i{font-style:normal;color:var(--text);font-weight:500;font-size:13px;white-space:nowrap;letter-spacing:0}
 #sform .rule{grid-column:1/-1;margin:0;font-size:13px;color:var(--muted);line-height:1.7}#sform .rule b{color:var(--text)}
+
+/* Round 12 design pass (DESIGN.md): one ground instead of a framed sheet, warm stone neutrals,
+   SmartHR-style type steps and line heights, and a summary line instead of the big-number KPI boxes. */
+:root{
+  --frame:light-dark(#fbfaf9,#0d0d0c);--sheet:light-dark(#fbfaf9,#0d0d0c);--raised:light-dark(#f1f0ee,#1a1918);--active:light-dark(#e9e7e4,#24231f);
+  --panel:light-dark(#fff,#151514);
+  --border:light-dark(#e2e0dc,#2b2a27);--rule:light-dark(#ecebe8,#21201e);--control:light-dark(#cfccc6,#45433e);
+  --text:light-dark(#23221e,#edece9);--muted:light-dark(#6b6862,#a3a09a)}
+body{line-height:1.5}
+h1{font-size:24px;font-weight:700;line-height:1.25}
+h2{font-size:16px;font-weight:700;line-height:1.25}
+.sheet{background:transparent;border:0;border-radius:0}
+.kp{display:flex;flex-wrap:wrap;gap:8px 40px;border:0;border-radius:0;padding:2px 0 0}
+.kp div,#v-today .kp div{border:0;padding:0}
+.kp dt{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0}
+.kp dd,#v-today .kp dd{font-size:20px;font-weight:700;letter-spacing:0;line-height:1.3}
+.kp dd small{font-size:13px}
+.kp p{font-size:12px}
+@media (min-width:1150px) and (min-height:560px){ #v-today .kp dd{font-size:20px} }
+.card{background:var(--panel)}
