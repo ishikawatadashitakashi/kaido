@@ -538,7 +538,7 @@ async function loadTeam() {
     <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
     <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td>${licCell(m)}${L.has(m.user_id) && m.active !== false ? ` <button class="link" data-lic="${esc(m.user_id)}">編集</button>` : ""}</td>
-    <td class="row">${m.active !== false && m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : ""}${m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}${m.role !== "admin" && m.user_id !== myId ? `<button class="btn ghost" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""}</td></tr>`).join("");
+    <td class="rowmenu">${(() => { const items = (m.active !== false && m.role === "driver" ? `<button data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : "") + (m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : "") + (m.role !== "admin" && m.user_id !== myId ? `<button class="${m.active === false ? "" : "danger"}" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""); return items ? `<details><summary aria-label="${esc(m.display_name)}の操作">…</summary><div class="menu">${items}</div></details>` : ""; })()}</td></tr>`).join("");
 }
 $("ttable").addEventListener("click", async e => {
   const lb = e.target.closest("button[data-lic]"); if (lb) { openLicence(lb.dataset.lic); return; }
@@ -812,7 +812,7 @@ function gantt() {
     const s = startOf(j);
     const e = endOf(j);
     const w = Math.max(1.6, jpos(e) - jpos(s));
-    const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "late" || j.sla === "breach" || j.sla === "risk") && j.status !== "cancelled" ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
+    const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "breach" || j.sla === "risk") && !["cancelled", "done"].includes(j.status) ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
     const win = j.window_start && j.window_end && j.kind !== "emergency" ? `<i class="g-win" style="left:${jpos(j.window_start)}%;width:${jpos(j.window_end) - jpos(j.window_start)}%"></i>` : "";
     return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };

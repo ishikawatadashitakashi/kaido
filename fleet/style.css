@@ -702,3 +702,15 @@ h1 .stamp{font-size:12px;font-weight:400;color:var(--muted);margin-left:12px;let
 #fresh{display:inline-block;margin-left:12px}
 @media(max-width:820px){ #v-today .kp p{display:none} #v-today .kp>div{padding:10px 14px} }
 #ttable td:last-child,#ttable th:last-child{padding-right:16px}
+/* Row menus (記録簿, メンバー): ⋯ shows on hover or focus; the menu lists the row's actions, the destructive one in amber */
+.rowmenu{width:1%;white-space:nowrap;text-align:right}
+tr:hover .rowmenu summary{opacity:1}
+.rowmenu .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:10;display:grid;min-width:160px;padding:4px;background:var(--panel);border:1px solid var(--border);border-radius:var(--r-card);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+.rowmenu .menu button{position:static;box-shadow:none;border:0;background:none;color:var(--text);text-align:left;font-weight:400;min-height:36px;padding:0 12px;border-radius:4px;justify-content:flex-start}
+.rowmenu .menu button:hover{background:var(--raised)}
+.rowmenu .menu button.danger{color:var(--warn)}
+/* Gantt: names never run into the 8 o'clock line; the van stripe is a 3px square edge */
+.g-row{grid-template-columns:168px minmax(480px,1fr)}
+.g-van{overflow:hidden}.g-van small{font-size:12px;white-space:nowrap}
+.g-job,.g-job.on_site,.g-job.assigned{border-left-width:3px;border-radius:0 3px 3px 0}
+.lg,.lg.on{border-left-width:3px;border-radius:0 2px 2px 0}
