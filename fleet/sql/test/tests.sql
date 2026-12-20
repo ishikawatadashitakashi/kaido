@@ -13,6 +13,9 @@ create function pg_temp.fails(q text) returns boolean language plpgsql as
   $$ begin execute q; return false; exception when others then return true; end $$;
 create function pg_temp.val(q text) returns text language plpgsql as
   $$ declare v text; begin execute q into v; return v; exception when others then return 'ERROR: ' || sqlerrm; end $$;
+-- run a write; 'ok' or the error text (the write is kept when it succeeds)
+create function pg_temp.run(q text) returns text language plpgsql as
+  $$ begin execute q; return 'ok'; exception when others then return 'ERROR: ' || sqlerrm; end $$;
 create function pg_temp.as_user(u text, fresh boolean default true) returns void language sql as $$
   select set_config('request.jwt.claim.sub', u, false),
          set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'amr',
@@ -296,6 +299,81 @@ select lineworks_flush();
 select pg_temp.ok('lineworks: summary of held posts', (select count(*) from net.calls where body::text like '%ほか4件%') = 1);
 insert into alerts (company_id, kind, title, body) select :'coc', 'speeding', 'C', 'b';
 select pg_temp.ok('lineworks: company without a hook posts nothing', (select count(*) from net.calls where body::text like '%"C"%') = 0);
+
+
+-- ================= 8. phone write path (driver B writes straight into tables through RLS) =================
+select pg_temp.as_user(:A); set role authenticated;
+select create_invite('木村 六郎') as inv_f \gset
+reset role;
+\set F '''aaaaaaaa-0000-0000-0000-00000000000f'''
+select pg_temp.as_user(:F); set role authenticated;
+select join_company(:'inv_f', '木村 六郎') is not null;
+reset role;
+set fleet.seeding = 'on';
+insert into detectors (company_id, name, kind) values (:'coc', 'C事務所', 'office');
+select id as detc from detectors where company_id = :'coc' \gset
+select id as locc from locations where company_id = :'coc' limit 1 \gset
+insert into drives (company_id, vehicle_id, driver_id, started_at) values (:'coa', :'vana', :F, now() - interval '1 hour');
+select id as drivef from drives where driver_id = :F \gset
+insert into drive_points (drive_id, t, position) values (:'drivef', now() - interval '50 minutes', 'SRID=4326;POINT(139.7 35.6)');
+insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, detector_id)
+values (:'coa', :'vana', :F, 'pre', now() - interval '2 hours', 0, :'deta');
+set fleet.seeding = 'off';
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('phone: check for another driver refused', pg_temp.fails(format(
+  'insert into checks (company_id, vehicle_id, driver_id, kind, alcohol_mg_per_l, detector_id) values (%L, %L, %L, ''pre'', 0, %L)', :'coa', :'vana', :F, :'deta')));
+select pg_temp.ok('phone: check into company C refused', pg_temp.fails(format(
+  'insert into checks (company_id, vehicle_id, driver_id, kind, alcohol_mg_per_l, detector_id) values (%L, %L, %L, ''pre'', 0, %L)', :'coc', :'vanc', :B, :'detc')));
+select pg_temp.ok('phone: check on company C van refused', pg_temp.fails(format(
+  'insert into checks (company_id, vehicle_id, driver_id, kind, alcohol_mg_per_l, detector_id) values (%L, %L, %L, ''pre'', 0, %L)', :'coa', :'vanc', :B, :'deta')));
+select pg_temp.ok('phone: check with company C detector refused', pg_temp.fails(format(
+  'insert into checks (company_id, vehicle_id, driver_id, kind, alcohol_mg_per_l, detector_id) values (%L, %L, %L, ''pre'', 0, %L)', :'coa', :'vana', :B, :'detc')));
+select pg_temp.ok('phone: own check saves', not pg_temp.fails(format(
+  'insert into checks (company_id, vehicle_id, driver_id, kind, alcohol_mg_per_l, detector_id, confirmed_by, confirmed_at, confirmed_name) values (%L, %L, %L, ''pre'', 0, %L, %L, now(), ''偽'')', :'coa', :'vana', :B, :'deta', :A)));
+reset role;
+select pg_temp.ok('phone: self-confirmation stripped', (select confirmed_by is null and confirmed_at is null from checks where driver_id = :B order by created_at desc limit 1));
+select id as chkb from checks where driver_id = :B order by created_at desc limit 1 \gset
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.run(format('update checks set alcohol_mg_per_l = 0.5 where id = %L', :'chkb'));
+select pg_temp.run(format('delete from checks where id = %L', :'chkb'));
+reset role;
+select pg_temp.ok('phone: own check cannot be changed or deleted', (select alcohol_mg_per_l = 0 from checks where id = :'chkb'));
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('phone: drive on company C van refused', pg_temp.fails(format(
+  'insert into drives (company_id, vehicle_id, driver_id, started_at) values (%L, %L, %L, now())', :'coa', :'vanc', :B)));
+select pg_temp.ok('phone: drive into company C refused', pg_temp.fails(format(
+  'insert into drives (company_id, vehicle_id, driver_id, started_at) values (%L, %L, %L, now())', :'coc', :'vanc', :B)));
+select pg_temp.ok('phone: points on another driver''s drive refused', pg_temp.fails(format(
+  'insert into drive_points (drive_id, t, position) values (%L, now(), ''SRID=4326;POINT(139.7 35.6)'')', :'drivef')));
+insert into drives (company_id, vehicle_id, driver_id, started_at) values (:'coa', :'vana', :B, now()) returning id as driveb \gset
+select pg_temp.run(format('update drives set company_id = %L, vehicle_id = %L where id = %L', :'coc', :'vanc', :'driveb'));
+select pg_temp.run(format('update drives set vehicle_id = %L where id = %L', :'vanc', :'driveb'));
+select pg_temp.run(format('update drives set driver_id = %L where id = %L', :F, :'driveb'));
+reset role;
+select pg_temp.ok('phone: own drive cannot move to another company, van or driver', (select company_id = :'coa' and vehicle_id = :'vana' and driver_id = :B from drives where id = :'driveb'));
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('phone: stop on company C van refused', pg_temp.fails(format(
+  'insert into stops (company_id, vehicle_id, driver_id, position, arrived_at) values (%L, %L, %L, ''SRID=4326;POINT(139.7 35.6)'', now())', :'coa', :'vanc', :B)));
+select pg_temp.ok('phone: stop at company C site refused', pg_temp.fails(format(
+  'insert into stops (company_id, vehicle_id, driver_id, location_id, position, arrived_at) values (%L, %L, %L, %L, ''SRID=4326;POINT(139.7 35.6)'', now())', :'coa', :'vana', :B, :'locc')));
+select pg_temp.ok('phone: incident on company C van refused', pg_temp.fails(format(
+  'insert into incidents (company_id, vehicle_id, driver_id, kind, occurred_at, description) values (%L, %L, %L, ''near_miss'', now(), ''x'')', :'coa', :'vanc', :B)));
+select pg_temp.ok('phone: incident for another driver refused', pg_temp.fails(format(
+  'insert into incidents (company_id, vehicle_id, driver_id, kind, occurred_at, description) values (%L, %L, %L, ''near_miss'', now(), ''x'')', :'coa', :'vana', :F)));
+-- 2. same company, other driver
+select pg_temp.ok('read: no other driver''s checks', (select count(*) from checks where driver_id = :F) = 0);
+select pg_temp.ok('read: no other driver''s drives', (select count(*) from drives where driver_id = :F) = 0);
+select pg_temp.ok('read: no other driver''s points', (select count(*) from drive_points where drive_id = :'drivef') = 0);
+reset role;
+-- 4. a manager cannot confirm their own check
+set fleet.seeding = 'on';
+insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, detector_id)
+values (:'coa', :'vana', :A, 'pre', now() - interval '1 hour', 0, :'deta') returning id as chkown \gset
+set fleet.seeding = 'off';
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.val(format('select confirm_checks(array[%L]::uuid[], ''in_person'')', :'chkown'));
+reset role;
+select pg_temp.ok('manager: own check stays unconfirmed', (select confirmed_at is null from checks where id = :'chkown'));
 
 -- ================= result =================
 \pset tuples_only off
