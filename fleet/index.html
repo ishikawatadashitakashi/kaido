@@ -358,6 +358,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <label>パスワード<input type="password" id="lpass" required autocomplete="current-password"></label>
   <label class="chk"><input type="checkbox" id="lnew"> 新しく会社を登録</label>
   <div id="lnewf" hidden>
+   <p class="mut">ドライバーの方は登録不要です。iPhoneの「Kaidō Fleet」アプリで、管理者から届いた招待コードを入れてください。</p>
    <label>会社名<input id="lco"></label>
    <label>お名前<input id="lname"></label>
   </div>
@@ -374,6 +375,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=53"></script>
+<script src="app.js?v=54"></script>
 </body>
 </html>

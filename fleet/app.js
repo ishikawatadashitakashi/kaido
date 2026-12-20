@@ -458,10 +458,15 @@ function renderRecords() {
 $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
 // A signed-in person with nothing to manage here: say why, offer to sign out. Never a half-loaded dashboard.
-function noCompany(msg) {
+function noCompany(msg, canCreate) {
   $("login").open && $("login").close();
-  document.querySelector("main").innerHTML = `<section class="view"><div class="card" style="max-width:560px;margin:48px auto;padding:24px"><h2>Kaidō Fleet</h2><p>${esc(msg)}</p><p><button class="btn ghost" id="nocout">ログアウト</button></p></div></section>`;
+  document.querySelector("main").innerHTML = `<section class="view"><div class="card" style="max-width:560px;margin:48px auto;padding:24px"><h2>Kaidō Fleet</h2><p>${esc(msg)}</p>
+    ${canCreate ? `<form id="ncform" class="form"><label>会社名<input id="ncco" maxlength="100" required></label><label>お名前<input id="ncname" maxlength="100" required></label><p class="err" id="ncerr"></p><button class="btn">会社を登録する</button></form>` : ""}
+    <p><button class="btn ghost" id="nocout">ログアウト</button></p></div></section>`;
   $("nocout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  if (canCreate) $("ncform").onsubmit = async e => { e.preventDefault();
+    const { error } = await sb.rpc("create_company", { company_name: $("ncco").value.trim(), admin_name: $("ncname").value.trim() });
+    if (error) { $("ncerr").textContent = error.message; return; } location.reload(); };
 }
 // One CSV for any list of records: the month on screen, or the whole year kept by law (下の「1年分」).
 function saveRecordsCsv(list, name) {
@@ -1095,13 +1100,17 @@ $("copyinv").addEventListener("click", async () => { try { await navigator.clipb
 
 async function start() {
   let me = await api.me();
-  // New sign-up whose mail had to be confirmed first: the company is made at the first sign-in after that.
-  const pend = JSON.parse(localStorage.getItem("kf.newCompany") || "null");
-  if (!me && pend && !demo) {
-    const { error } = await sb.rpc("create_company", { company_name: pend.co, admin_name: pend.name });
-    if (!error) { localStorage.removeItem("kf.newCompany"); me = await api.me(); }
+  // New sign-up whose mail had to be confirmed first: the company name and person's name travel with the
+  // account itself (user_metadata), so the company is made at their first sign-in on any device.
+  if (!me && !demo) {
+    const { data: { user } } = await sb.auth.getUser(), md = user?.user_metadata || {};
+    if (md.kf_company && md.kf_name) {
+      const { error } = await sb.rpc("create_company", { company_name: md.kf_company, admin_name: md.kf_name });
+      me = await api.me();   // also covers a second tab that made it first
+      if (!me && error) alertErr(error);
+    }
   }
-  if (!me) return noCompany("このアカウントはまだ会社に登録されていません。会社の管理者から届いた招待コードをiPhoneのアプリで入れるか、ログイン画面で「新しく会社を登録」を選んでください。");
+  if (!me) return noCompany("このアカウントはまだ会社に登録されていません。ドライバーの方は、iPhoneの「Kaidō Fleet」アプリで招待コードを入れてください。会社として始める方は、下で会社を登録してください。", true);
   if (me.role === "driver") return noCompany("この画面は管理者用です。ドライバーの方は、iPhoneの「Kaidō Fleet」アプリをお使いください。");
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   // Records are kept a year: the last 13 months, labelled in Japanese
@@ -1153,11 +1162,11 @@ else {
     if ($("lnew").checked) {
       if (!$("lco").value.trim() || !$("lname").value.trim()) { $("lerr").textContent = "会社名とお名前を入れてください。"; return; }
       if (password.length < 8) { $("lerr").textContent = "パスワードは8文字以上にしてください。"; return; }
-      const { data: su, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+      const { data: su, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname,
+        data: { kf_company: $("lco").value.trim().slice(0, 100), kf_name: $("lname").value.trim().slice(0, 100) } } });
       if (error) { $("lerr").textContent = error.message; return; }
       if (!su.session) {
-        // Mail confirmation is on: remember the company and make it at the first sign-in after confirming.
-        localStorage.setItem("kf.newCompany", JSON.stringify({ co: $("lco").value.trim(), name: $("lname").value.trim() }));
+        // Mail confirmation is on: the company is made at the first sign-in after confirming (start reads user_metadata).
         $("lerr").textContent = "確認のメールを送りました。メールのリンクを開いてから、ここでログインしてください。会社はそのときに作られます。";
         return;
       }
