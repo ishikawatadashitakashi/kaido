@@ -44,7 +44,7 @@ const api = {
   },
   async compliance() { const { data } = await sb.rpc("compliance_due"); return data || []; },
   async pending(from, to) { const { data, error } = await sb.rpc("pending_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
-  async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method || null }); if (error) throw error; return data; },
+  async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method }); if (error) throw error; return data; },
   async missing(from, to) { await sb.rpc("raise_missing_post_alerts"); const { data } = await sb.rpc("missing_post_checks", { p_from: from, p_to: to }); return data || []; },
   async book(month) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return data || []; },
   async correct(id, field, value, reason) { const { error } = await sb.rpc("correct_check", { p_check: id, p_field: field, p_value: value, p_reason: reason }); if (error) throw error; },
@@ -64,9 +64,9 @@ const api = {
     const { count } = await sb.from("vehicles").select("id", { count: "exact", head: true });
     const { error } = await sb.from("vehicles").insert({ ...v, company_id: me.company_id, office_id: me.office_id, ink: inks[(count || 0) % inks.length] }); if (error) throw error;
   },
-  async resolve(alert, note, unlock) {
+  async resolve(alert, note, unlock, method) {
     if (!live) { alert.done = true; if (unlock) { const b = D.board.find(b => b.vehicle_id === alert.vehicle_id); if (b) b.locked_reason = null; } return; }
-    if (alert.kind === "alcohol" || alert.kind === "inspection") { const { error } = await sb.rpc("confirm_check", { check_id: alert.ref_id, instruction_text: note, unlock }); if (error) throw error; }
+    if (CHECKISH.has(alert.kind)) { const { error } = await sb.rpc("confirm_check", { check_id: alert.ref_id, instruction_text: note, p_method: method, unlock }); if (error) throw error; }
     else { const { error } = await sb.rpc("resolve_alert", { alert_id: alert.id, note }); if (error) throw error; }
   }
 };
@@ -216,18 +216,26 @@ $("board").addEventListener("click", async e => {
   const r = e.target.closest("tr[data-v]"); if (r) $("chips").querySelector(`[data-v="${CSS.escape(r.dataset.v)}"]`)?.click(); });
 
 let current = null;
+// Kinds that confirm a check: the manager states how they confirmed it (never copied from the driver).
+const CHECKISH = new Set(["alcohol", "inspection", "check"]);
+function openConfirm(c, instr) {
+  current = c;
+  $("ctitle").textContent = c.title; $("cbody").textContent = c.body || "";
+  $("cinstr").value = instr;
+  $("cunlock").parentElement.hidden = c.kind !== "alcohol"; $("cunlock").checked = false;
+  const m = CHECKISH.has(c.kind); $("cmethod").parentElement.hidden = !m; $("cmethod").required = m; $("cmethod").value = "";
+  $("clate").hidden = !(c.age_min > 30); $("clate").textContent = c.age_min > 30 ? `チェックから${c.age_min >= 120 ? Math.floor(c.age_min / 60) + "時間" : c.age_min + "分"}たっています。記録簿には「事後確認」と残ります。` : "";
+  $("confirm").showModal();
+}
 $("alerts").addEventListener("click", e => {
   const b = e.target.closest("button[data-i]"); if (!b) return;
-  current = alerts[+b.dataset.i];
-  $("ctitle").textContent = current.title; $("cbody").textContent = current.body || "";
-  $("cinstr").value = current.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : current.kind === "speeding" ? "制限速度を守るよう指導。" : "確認済み。";
-  $("cunlock").parentElement.hidden = current.kind !== "alcohol"; $("cunlock").checked = false;
-  $("confirm").showModal();
+  const a = alerts[+b.dataset.i];
+  openConfirm(a, a.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : a.kind === "speeding" ? "制限速度を守るよう指導。" : "確認済み。");
 });
 $("ccancel").addEventListener("click", () => $("confirm").close());
 $("cform").addEventListener("submit", async e => {
   e.preventDefault();
-  try { await api.resolve(current, $("cinstr").value.trim(), $("cunlock").checked); $("confirm").close(); await (location.hash === "#roll" ? loadRoll() : loadToday()); }
+  try { await api.resolve(current, $("cinstr").value.trim(), $("cunlock").checked, $("cmethod").value || null); $("confirm").close(); await (location.hash === "#roll" ? loadRoll() : loadToday()); }
   catch (err) { $("cbody").textContent = "保存できませんでした: " + err.message; }
 });
 
@@ -260,15 +268,15 @@ async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}`;
   recs = await api.book(m);
   $("rtable").tBodies[0].innerHTML = recs.map((r, i) => `<tr><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
-    <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}</small>` : `<span class="pill">未確認</span>`}</td>
+    <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
     <td><button class="link" data-x="${i}">訂正</button></td></tr>`).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
 }
 $("month").addEventListener("change", loadRecords);
 $("csv").addEventListener("click", async () => {
-  const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認日時", "指示事項", "訂正"];
+  const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP"), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP") : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
+  const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP"), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP") : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
   try { await navigator.clipboard.writeText(csv); $("copied").textContent = `${recs.length}件をコピーしました`; }
   catch { $("copied").textContent = "コピーできませんでした"; }
 });
@@ -298,20 +306,23 @@ async function loadRoll() {
   const [p, miss] = await Promise.all([api.pending(from, to), api.missing(from, to)]);
   const flagged = p.filter(r => r.flagged); pend = p.filter(r => !r.flagged);
   $("rollbadge").hidden = !p.length; $("rollbadge").textContent = p.length;
-  $("flagged").innerHTML = flagged.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}　${esc(r.driver)}　${KIND[r.kind]}</b><p>${esc(when(r.checked_at))}・${r.alcohol_mg_per_l > 0 ? `アルコール ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` : !r.feeling_ok ? "体調不良の申告" : `点検: ${esc(r.note || "要確認")}`}</p></div><button class="btn" data-f="${i}">確認して記録</button></div>`).join("") || `<p class="empty">問題のあるチェックはありません。</p>`;
+  $("flagged").innerHTML = flagged.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}　${esc(r.driver)}　${KIND[r.kind]}</b><p>${esc(when(r.checked_at))}・${r.alcohol_mg_per_l > 0 ? `アルコール ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` : !r.feeling_ok ? "体調不良の申告" : `点検: ${esc(r.note || "要確認")}`}</p></div>${r.own ? `<span class="mut">自分のチェックは副管理者が確認</span>` : `<button class="btn" data-f="${i}">確認して記録</button>`}</div>`).join("") || `<p class="empty">問題のあるチェックはありません。</p>`;
   $("flagged").onclick = e => { const b = e.target.closest("button[data-f]"); if (!b) return; const r = flagged[+b.dataset.f];
-    current = { kind: r.alcohol_mg_per_l > 0 ? "alcohol" : "inspection", ref_id: r.id, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: when(r.checked_at) };
-    $("ctitle").textContent = current.title; $("cbody").textContent = current.body;
-    $("cinstr").value = current.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "整備担当が確認し、運行可。";
-    $("cunlock").parentElement.hidden = current.kind !== "alcohol"; $("cunlock").checked = false; $("confirm").showModal(); };
-  $("pendcount").textContent = pend.length ? `${pend.length}件・すべて 0.00 mg/L、体調・点検とも問題なし` : "";
-  $("ptable").tBodies[0].innerHTML = pend.map((r, i) => `<tr><td><input type="checkbox" data-p="${i}" checked aria-label="選ぶ"></td><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}</td><td>${METH[r.method]}</td><td class="num">${Number(r.alcohol_mg_per_l).toFixed(2)}</td></tr>`).join("") || `<tr><td colspan="7"><p class="empty">確認待ちはありません。</p></td></tr>`;
+    const kind = r.alcohol_mg_per_l > 0 ? "alcohol" : "inspection";
+    openConfirm({ kind, ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: when(r.checked_at) }, kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "整備担当が確認し、運行可。"); };
+  const fresh = pend.filter(r => !r.own && r.age_min <= 30).length;
+  $("pendcount").textContent = pend.length ? `${pend.length}件・すべて 0.00 mg/L、体調・点検とも問題なし${fresh < pend.length ? `。30分を過ぎたものは1件ずつ確認` : ""}` : "";
+  $("ptable").tBodies[0].innerHTML = pend.map((r, i) => `<tr><td>${!r.own && r.age_min <= 30 ? `<input type="checkbox" data-p="${i}" checked aria-label="選ぶ">` : ""}</td><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}</td><td>${METH[r.method]}</td><td class="num">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
+    <td>${r.own ? `<span class="mut">自分のチェック</span>` : r.age_min > 30 ? `<button class="link" data-one="${i}">確認する</button>` : `<span class="mut">${r.age_min}分前</span>`}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">確認待ちはありません。</p></td></tr>`;
   $("pall").checked = true; syncConfirm();
   $("missing").innerHTML = miss.map(m => `<div><div><b>${esc(m.vehicle)}　${esc(m.driver)}</b><p>${md(m.day)}・乗車前 ${hm(m.pre_at)}、乗車後のチェックなし</p></div><span class="pill">未実施</span></div>`).join("") || `<p class="empty">ありません。</p>`;
 }
 const picked = () => [...$("ptable").querySelectorAll("input[data-p]:checked")].map(c => pend[+c.dataset.p].id);
-function syncConfirm() { const n = picked().length; $("confirmall").disabled = !n; $("confirmall").textContent = n ? `まとめて確認（${n}件）` : "まとめて確認"; }
+function syncConfirm() { const n = picked().length; $("confirmall").disabled = !n || !$("pmethod").value; $("confirmall").textContent = n ? `まとめて確認（${n}件）` : "まとめて確認"; }
+$("ptable").addEventListener("click", e => { const b = e.target.closest("button[data-one]"); if (!b) return; const r = pend[+b.dataset.one];
+  openConfirm({ kind: "check", ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: `${when(r.checked_at)}・${METH[r.method]}・${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` }, "異常なし。運行可。"); });
 $("ptable").addEventListener("change", e => { if (e.target.id === "pall") $("ptable").querySelectorAll("input[data-p]").forEach(c => c.checked = e.target.checked); syncConfirm(); });
+$("pmethod").addEventListener("change", syncConfirm);
 $("confirmall").addEventListener("click", async () => {
   $("confirmall").disabled = true;
   try { const n = await api.confirmMany(picked(), $("pmethod").value); $("confirmed").textContent = `${n}件を確認しました`; await loadRoll(); }
