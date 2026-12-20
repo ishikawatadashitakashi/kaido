@@ -34,11 +34,11 @@ const api = {
   async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role").order("role"); return data || []; },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
-    const inks = ["#2F5D8A", "#C8642B", "#4E8A5A"];
-    if (!live) { D.vehicles.push({ id: "v" + Date.now(), ink: inks[D.vehicles.length % 3], ...v }); return; }
+    const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#8B5CF6", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
+    if (!live) { D.vehicles.push({ id: "v" + Date.now(), ink: inks[D.vehicles.length % inks.length], ...v }); return; }
     const { data: me } = await sb.from("members").select("company_id, office_id").single();
     const { count } = await sb.from("vehicles").select("id", { count: "exact", head: true });
-    const { error } = await sb.from("vehicles").insert({ ...v, company_id: me.company_id, office_id: me.office_id, ink: inks[(count || 0) % 3] }); if (error) throw error;
+    const { error } = await sb.from("vehicles").insert({ ...v, company_id: me.company_id, office_id: me.office_id, ink: inks[(count || 0) % inks.length] }); if (error) throw error;
   },
   async resolve(alert, note, unlock) {
     if (!live) { alert.done = true; if (unlock) { const b = D.board.find(b => b.vehicle_id === alert.vehicle_id); if (b) b.locked_reason = null; } return; }
