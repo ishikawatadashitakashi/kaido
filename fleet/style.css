@@ -192,3 +192,14 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
 .spot{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:14px}
 .spot span{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-width:900px){.ins{grid-template-columns:1fr}}
+/* round 3: 点呼, registers, record book */
+select{font-family:inherit;font-size:14px;background:var(--sheet);color:var(--text);border:1px solid var(--control);border-radius:var(--r-control);padding:0 10px;width:100%;min-height:36px;margin-top:6px}
+.badge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-style:normal;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+#v-roll>.card{margin-bottom:16px}
+.toolbar.in{padding:8px 16px 0;margin-bottom:8px}
+.toolbar.in label{width:220px}
+#ptable td:first-child,#ptable th:first-child{width:36px}
+#ptable input{width:auto;min-height:0;margin:0}
+.title.sec{margin:40px 0 12px}
+.title.sec h2{font-size:16px;margin:0}
+.fix{display:block;font-size:12px;color:var(--warn);margin-top:2px}

@@ -26,7 +26,10 @@ begin
   delete from daily_reports where vehicle_id = any(vs);
   delete from fuel_logs where vehicle_id = any(vs);
   delete from stops where vehicle_id = any(vs);
+  delete from check_corrections where check_id in (select id from checks where vehicle_id = any(vs));
   delete from checks where vehicle_id = any(vs);
+  delete from detectors where company_id = co and model like '%（サンプル）';
+  delete from safety_managers where company_id = co and name = '高橋 誠（サンプル）';
   delete from vehicles where id = any(vs);
   return 'more';
 end $$;
@@ -56,7 +59,19 @@ begin
     insert into members (user_id, company_id, office_id, role, display_name) values (did, co, ofc, 'driver', x->>'driver');
     vans := vans || to_jsonb(nid); drivers := drivers || to_jsonb(did);
   end loop;
-  return jsonb_build_object('vans', vans, 'drivers', drivers, 'locs', locs);
+  -- 安全運転管理者 register (you, plus a sample deputy) and two office detectors
+  if not exists (select 1 from safety_managers where company_id = co and user_id = auth.uid()) then
+    insert into safety_managers (company_id, office_id, user_id, name, role, appointed_on, notified_on)
+    select co, ofc, auth.uid(), display_name, 'manager', day0 - 400, day0 - 392 from members where user_id = auth.uid();
+  end if;
+  insert into safety_managers (company_id, office_id, name, role, appointed_on, notified_on)
+  values (co, ofc, '高橋 誠（サンプル）', 'deputy', day0 - 200, day0 - 191);
+  insert into detectors (company_id, office_id, name, model, serial, bought_on, checked_on, sensor_due, max_uses)
+  values (co, ofc, '事務所 1号機', 'ALC-PRO II（サンプル）', 'AP2-30418', day0 - 380, day0 - 3, day0 + 40, null)
+  returning detectors.id into nid;
+  insert into detectors (company_id, office_id, name, model, serial, bought_on, checked_on, sensor_due, max_uses)
+  values (co, ofc, '事務所 2号機', 'ALC-PRO II（サンプル）', 'AP2-30422', day0 - 380, day0 - 3, day0 + 40, null);
+  return jsonb_build_object('vans', vans, 'drivers', drivers, 'locs', locs, 'det', nid);
 end $$;
 
 create or replace function fleet_demo2_day(p jsonb, ids jsonb) returns int
@@ -67,8 +82,10 @@ declare
   base timestamptz := ((day0 - (p->>'d')::int)::timestamp) at time zone 'Asia/Tokyo';
   r jsonb; s jsonb; e jsonb; v int; van uuid; drv uuid; dr uuid; ch uuid; t0 timestamptz;
   note text; key text; made int := 0; nstops int; p0 jsonb; depot geography;
+  det uuid := (ids->>'det')::uuid; mname text := (select display_name from members where user_id = auth.uid());
 begin
   if not is_manager() then raise exception '管理者のみ操作できます'; end if;
+  perform set_config('fleet.seeding', 'on', true);
   select o.depot into depot from offices o where o.company_id = co order by created_at limit 1;
   for r in select x from jsonb_array_elements(p->'runs') t(x) loop
     v := (r->>'v')::int; van := (ids->'vans'->>v)::uuid; drv := (ids->'drivers'->>v)::uuid;
@@ -78,12 +95,15 @@ begin
     key := case when note like '%空気圧%' then 'tyres' when note like '%ウォッシャー%' then 'fluids' when note like '%ランプ%' then 'lights'
                 when note like '%ワイパー%' then 'wipers' when note like '%ミラー%' then 'mirrors' else 'warning' end;
     ch := gen_random_uuid();
-    insert into checks (id, company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, feeling_ok, inspection, inspection_ok, confirmed_by, confirmed_at, instruction)
+    insert into checks (id, company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, feeling_ok, inspection, inspection_ok, confirmed_by, confirmed_at, instruction,
+                        detector_id, confirmed_role, confirmed_name, confirm_method, created_at)
     values (ch, co, van, drv, 'pre', t0, (r->>'method')::check_method, (r->>'alc')::numeric, true,
             case when note is null then '{}'::jsonb else jsonb_build_object(key, 'ng', 'note', note) end, note is null,
             case when d > 0 then mgr end, case when d > 0 then t0 + interval '3 minutes' end,
             case when (r->>'alc')::numeric > 0 and d > 0 then '本日の運転禁止。帰宅を指示。'
-                 when note is not null and d > 0 then '出発前に整備担当が確認、運行可。' end);
+                 when note is not null and d > 0 then '出発前に整備担当が確認、運行可。' end,
+            case when (r->>'method') = 'in_person' then det end,
+            case when d > 0 then '安全運転管理者' end, case when d > 0 then mname end, case when d > 0 then (r->>'method')::check_method end, t0);
     if (r->>'alc')::numeric > 0 then
       if d > 0 then update vehicles set locked_reason = null, locked_at = null where id = van; end if;
       made := made + 1;
@@ -125,9 +145,12 @@ begin
       having count(*) > 1;
     end loop;
 
-    insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, confirmed_by, confirmed_at)
+    insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, confirmed_by, confirmed_at,
+                        detector_id, confirmed_role, confirmed_name, confirm_method, created_at)
     values (co, van, drv, 'post', base + make_interval(secs => (r->>'post')::int), (r->>'method')::check_method, 0,
-            case when d > 0 then mgr end, case when d > 0 then base + make_interval(secs => (r->>'post')::int) + interval '4 minutes' end);
+            case when d > 0 then mgr end, case when d > 0 then base + make_interval(secs => (r->>'post')::int) + interval '4 minutes' end,
+            case when (r->>'method') = 'in_person' then det end,
+            case when d > 0 then '安全運転管理者' end, case when d > 0 then mname end, case when d > 0 then (r->>'method')::check_method end, base + make_interval(secs => (r->>'post')::int));
 
     if jsonb_typeof(r->'fuel') = 'array' then
       insert into fuel_logs (company_id, vehicle_id, driver_id, filled_at, litres, yen, odometer_km)
