@@ -74,7 +74,7 @@ const api0 = {
   async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status, location_consent_at").order("display_name"); const R = { admin: 0, manager: 1, driver: 2 }; return (data || []).sort((a, b) => (a.active === false) - (b.active === false) || (R[a.role] ?? 3) - (R[b.role] ?? 3)); },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
-    const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#8B5CF6", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
+    const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#3F7F7F", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
     if (!live) { D.vehicles.push({ id: "v" + Date.now(), ink: inks[D.vehicles.length % inks.length], ...v }); return; }
     const { data: me } = await sb.from("members").select("company_id, office_id").single();
     const { count } = await sb.from("vehicles").select("id", { count: "exact", head: true });
@@ -142,7 +142,7 @@ function makeLibreMap() {
         const halo = { "text-halo-color": M.halo, "text-halo-width": 1.6 };
         over({ id: "roadnames", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 13,
           filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]],
-          layout: { "symbol-placement": "line", "text-field": JA, "text-font": font, "text-size": 11 },
+          layout: { "symbol-placement": "line", "text-field": JA, "text-font": font, "text-size": 12 },
           paint: { "text-color": M.minor, ...halo } });
         over({ id: "areas", type: "symbol", source: "omt", "source-layer": "place",
           filter: ["in", ["get", "class"], ["literal", ["city", "town", "suburb", "quarter", "neighbourhood"]]],
@@ -150,13 +150,13 @@ function makeLibreMap() {
           paint: { "text-color": M.label, ...halo } });
         over({ id: "stations", type: "symbol", source: "omt", "source-layer": "poi", minzoom: 12,
           filter: ["==", ["get", "class"], "railway"],
-          layout: { "text-field": JA, "text-font": font, "text-size": 11, "icon-optional": true, "text-anchor": "top", "text-offset": [0, 0.3] },
+          layout: { "text-field": JA, "text-font": font, "text-size": 12, "icon-optional": true, "text-anchor": "top", "text-offset": [0, 0.3] },
           paint: { "text-color": M.label, ...halo } });
         over({ id: "stationdots", type: "circle", source: "omt", "source-layer": "poi", minzoom: 12, filter: ["==", ["get", "class"], "railway"],
           paint: { "circle-radius": 3, "circle-color": M.halo, "circle-stroke-color": M.label, "circle-stroke-width": 1.5 } });
         over({ id: "landmarks", type: "symbol", source: "omt", "source-layer": "poi", minzoom: 15,
           filter: ["all", ["!=", ["get", "class"], "railway"], ["<=", ["get", "rank"], 3]],
-          layout: { "text-field": JA, "text-font": font, "text-size": 10.5 },
+          layout: { "text-field": JA, "text-font": font, "text-size": 12.5 },
           paint: { "text-color": M.minor, ...halo } });
       } catch (e) {}
     });
@@ -276,7 +276,7 @@ function renderToday() {
   $("todo").hidden = board.length > 0;
   $("daytitle").textContent = isToday() ? "今日の運行" : `${md(day)}の運行`;
   $("finding").innerHTML = !board.length ? "まだ車両が登録されていません。車両を追加すると、地図と点検表が表示されます。"
-    : alc ? `<b>${esc(alc.title)}</b> ${esc(alc.body || "")}`
+    : alc ? `<b>${esc(alc.title)}</b>`
     : todayJobs.some(j => j.status === "open" && j.kind === "emergency") ? `<b>緊急修理の手配が必要です。</b>　${esc(todayJobs.find(j => j.status === "open" && j.kind === "emergency").site)}`
     : needs.length ? `<b>${needs.length}件の確認待ち</b>　${esc(needs[0].title)}`
     : !isToday() ? `稼働 ${n}台・休み ${resting}台・走行 ${km.toFixed(1)} km`
@@ -287,14 +287,14 @@ function renderToday() {
   const jOpen = todayJobs.filter(j => j.status === "open"), jRisk = todayJobs.filter(j => (j.sla === "risk" || j.sla === "breach") && ["assigned", "open"].includes(j.status) && j.status !== "open");
   const em = jOpen.find(j => j.kind === "emergency");
   const jobRow = (jOpen.length ? `<div><div><b>${em ? `緊急修理が未手配：${esc(em.site)}` : `手配が必要な作業 ${jOpen.length}件`}</b><p>${em ? `${hm(em.created_at)} 受付・${esc(em.title)}${jOpen.length > 1 ? `・ほか${jOpen.length - 1}件` : ""}` : jOpen.slice(0, 2).map(j => esc(j.site)).join("、")}</p></div><a class="btn" href="#jobs">手配する</a></div>` : "")
-    + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">見る</a></div>` : "");
-  $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
+    + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
+  $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="btn ghost" href="${d.href || "#vehicles"}">${d.href === "#team" ? "管理者" : d.href ? "検知器" : "車両"}</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
-  const rep = b => b.rest ? "" : b.approved_at ? `<span class="ok">確認済み</span>` : b.submitted_at ? `<button class="btn ghost sm" data-r="${esc(b.report_id)}">確認</button>` : b.locked_reason && !b.post_at ? `<span class="mut">運転不可</span>` : b.pre_at && !b.post_at && isToday() ? `<span class="mut">運行中</span>` : !b.pre_at ? "" : `<span class="pill">未提出</span>`;
+  const rep = b => b.rest ? "" : b.approved_at ? `<span class="ok">確認済み</span>` : b.submitted_at ? `<button class="btn ghost sm" data-r="${esc(b.report_id)}">確認する</button>` : b.locked_reason && !b.post_at ? `<span class="mut">運転不可</span>` : b.pre_at && !b.post_at && isToday() ? `<span class="mut">運行中</span>` : !b.pre_at ? "" : `<span class="pill">未提出</span>`;
   $("board").tBodies[0].innerHTML = board.length ? board.map(b => `<tr class="click${sel === b.vehicle_id ? " sel" : ""}" data-v="${esc(b.vehicle_id)}">
     <td class="vn"><span class="van" style="background:${esc(b.ink)}"></span>${esc(b.vehicle)}${b.locked_reason ? ` <span class="pill" title="アルコール検知のため運転禁止">ロック</span>` : ""}</td>
     <td class="dr">${b.driver ? esc(b.driver) : `<span class="mut">—</span>`}</td>
@@ -349,8 +349,8 @@ async function loadToday() {
 }
 
 // ---------- other views ----------
+async function loadSettings() { await Promise.all([loadDetectors(), loadHolidays(), loadSpeedRule()]); }
 async function loadVehicles() {
-  loadDetectors(); loadHolidays(); loadSpeedRule();
   const vs = await api.vehicles();
   $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
   const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
@@ -366,7 +366,7 @@ async function loadRecords() {
   $("rtable").tBodies[0].innerHTML = recs.map((r, i) => `<tr><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
-    <td><button class="link" data-x="${i}">訂正</button></td></tr>`).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
+    <td class="rowmenu"><details><summary aria-label="操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
 }
 $("month").addEventListener("change", loadRecords);
 $("csv").addEventListener("click", async () => {
@@ -403,7 +403,7 @@ async function loadRoll() {
   const [p, miss] = await Promise.all([api.pending(from, to), api.missing(from, to)]);
   const flagged = p.filter(r => r.flagged); pend = p.filter(r => !r.flagged);
   $("rollbadge").hidden = !p.length; $("rollbadge").textContent = p.length; rollN = p.length;
-  $("flagged").innerHTML = flagged.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.driver)}（${esc(r.vehicle)}）　${KIND[r.kind]}</b><p>${esc(when(r.checked_at))}・${r.alcohol_mg_per_l > 0 ? `アルコール ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` : !r.feeling_ok ? "体調不良の申告" : `点検: ${esc(r.note || "要確認")}`}</p></div>${r.own ? `<span class="mut">自分のチェックは別の管理者が確認</span>` : `<button class="btn" data-f="${i}">確認して記録</button>`}</div>`).join("") || `<p class="empty">異常のあるチェックはありません。</p>`;
+  $("flagged").innerHTML = flagged.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.driver)}（${esc(r.vehicle)}）　${KIND[r.kind]}</b><p>${esc(when(r.checked_at))}・${r.alcohol_mg_per_l > 0 ? `アルコール ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` : !r.feeling_ok ? "体調不良の申告" : `点検: ${esc(r.note || "要確認")}`}</p></div>${r.own ? `<span class="mut">自分のチェックは別の管理者が確認</span>` : `<button class="btn" data-f="${i}">確認する</button>`}</div>`).join("") || `<p class="empty">異常のあるチェックはありません。</p>`;
   $("flagged").onclick = e => { const b = e.target.closest("button[data-f]"); if (!b) return; const r = flagged[+b.dataset.f];
     const kind = r.alcohol_mg_per_l > 0 ? "alcohol" : "inspection";
     openConfirm({ kind, ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: when(r.checked_at) }, kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "整備担当者が確認済み。運行可。"); };
@@ -443,10 +443,10 @@ $("dform").addEventListener("submit", async e => {
 async function loadManagers(team) {
   const ms = await api.managers(), role = { manager: "安全運転管理者", deputy: "副安全運転管理者" };
   $("suser").innerHTML = team.filter(m => m.role !== "driver").map(m => `<option value="${esc(m.user_id)}">${esc(m.display_name)}</option>`).join("");
-  $("stable").tBodies[0].innerHTML = ms.map(m => `<tr><td data-l="名前">${esc(m.name)}</td><td data-l="役職">${role[m.role]}</td><td data-l="選任日">${md(m.appointed_on)}</td><td data-l="届出日">${m.notified_on ? md(m.notified_on) : `<span class="pill">未届出・${md(m.appointed_on)}から15日以内</span>`}</td><td><button class="btn ghost" data-s="${esc(m.id)}">解任</button></td></tr>`).join("")
+  $("mgrtable").tBodies[0].innerHTML = ms.map(m => `<tr><td data-l="名前">${esc(m.name)}</td><td data-l="役職">${role[m.role]}</td><td data-l="選任日">${md(m.appointed_on)}</td><td data-l="届出日">${m.notified_on ? md(m.notified_on) : `<span class="pill">未届出・${md(m.appointed_on)}から15日以内</span>`}</td><td><button class="btn ghost" data-s="${esc(m.id)}">解任</button></td></tr>`).join("")
     || `<tr><td colspan="5"><p class="empty">登録がありません。乗車定員11人以上の車を1台以上、またはその他の車を5台以上使用する事業所では選任が必要です。</p></td></tr>`;
 }
-$("stable").addEventListener("click", async e => { const b = e.target.closest("button[data-s]"); if (!b) return; if (!confirm("本日付で解任し、一覧から外しますか？")) return; try { await api.endManager(b.dataset.s); loadTeam(); } catch (err) { alertErr(err); } });
+$("mgrtable").addEventListener("click", async e => { const b = e.target.closest("button[data-s]"); if (!b) return; if (!confirm("本日付で解任し、一覧から外しますか？")) return; try { await api.endManager(b.dataset.s); loadTeam(); } catch (err) { alertErr(err); } });
 $("sform").addEventListener("submit", async e => {
   e.preventDefault(); const sel = $("suser").selectedOptions[0];
   try { await api.addManager({ user_id: sel.value, name: sel.textContent, role: $("srole").value, appointed_on: $("sfrom").value, notified_on: $("snote").value || null }); e.target.reset(); loadTeam(); }
@@ -502,8 +502,13 @@ $("sform").addEventListener("submit", async e => {
   catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
 
+const JPH = /元日|成人|建国|天皇誕生|春分|昭和|憲法|みどり|こども|海の日|山の日|敬老|秋分|スポーツ|文化|勤労|振替|国民の休日/;
 async function loadHolidays() {
   const hs = await api.holidays();
+  // One line instead of a year of dates; the list opens on demand.
+  const ny = h => /年末|年始|正月|大晦日|三が日/.test(h.name), jp = h => !ny(h) && JPH.test(h.name);
+  const c = [["祝日", hs.filter(jp).length], ["年末年始", hs.filter(ny).length], ["会社の休み", hs.filter(h => !ny(h) && !jp(h)).length]].filter(x => x[1]);
+  $("hsum").textContent = c.length ? c.map(([k, n]) => `${k} ${n}日`).join("・") + " 登録済み" : "休日は登録されていません";
   $("hlist").innerHTML = hs.map(h => `<div><div><b>${esc(h.name)}</b><p>${esc(new Date(h.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric", weekday: "short" }))}</p></div><button class="btn ghost" data-h="${esc(h.day)}">削除</button></div>`).join("")
     || `<p class="empty">休日が登録されていません。「祝日・年末年始を入れる」で今年と来年の祝日を登録できます。</p>`;
 }
@@ -517,7 +522,7 @@ async function loadIncidents() {
   const K = { accident: "事故", near_miss: "ヒヤリハット", damage: "車両の損傷" };
   $("ilist").innerHTML = incs.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink || "#888")}"></span>${esc(r.vehicle || "")}　${esc(r.driver || "")}　${K[r.kind]}</b>
     <p>${esc(when(r.occurred_at))}${r.place ? "・" + esc(r.place) : ""}${r.injured ? "・けが人あり" : ""}${r.police ? "・警察に届出済み" : ""}${r.photos ? `・写真${r.photos}枚` : ""}</p><p>${esc(r.description)}</p>${r.manager_note ? `<p class="mut">対応: ${esc(r.manager_note)}</p>` : ""}</div>
-    ${r.reviewed_at ? `<span class="ok">確認済み</span>` : `<button class="btn" data-inc="${i}">確認して記録</button>`}</div>`).join("") || `<p class="empty">過去90日間の報告はありません。</p>`;
+    ${r.reviewed_at ? `<span class="ok">確認済み</span>` : `<button class="btn" data-inc="${i}">確認する</button>`}</div>`).join("") || `<p class="empty">過去90日間の報告はありません。</p>`;
 }
 $("ilist").addEventListener("click", e => { const b = e.target.closest("button[data-inc]"); if (!b) return; const r = incs[+b.dataset.inc];
   openConfirm({ kind: "incident", ref_id: r.id, title: `${r.vehicle || ""} ${r.driver || ""}`, body: r.description }, "内容を確認し、再発防止を指導。"); });
@@ -580,7 +585,7 @@ async function showPlan(i) {
     put(pmap, "pstops", fc(pts), { type: "circle", paint: { "circle-radius": ["case", ["==", ["get", "m"], 1], 9, 4], "circle-color": ["case", ["==", ["get", "m"], 1], p.ink, M.halo], "circle-stroke-color": p.ink, "circle-stroke-width": 1.5 } });
     // Numbers get their own source, so the dots still draw if the label font can't load
     if (!pmap.getSource("pnums")) pmap.addSource("pnums", { type: "geojson", data: fc(pts) }); else pmap.getSource("pnums").setData(fc(pts));
-    if (!pmap.getLayer("pnums")) pmap.addLayer({ id: "pnums", type: "symbol", source: "pnums", filter: ["==", ["get", "m"], 1], layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-allow-overlap": true },
+    if (!pmap.getLayer("pnums")) pmap.addLayer({ id: "pnums", type: "symbol", source: "pnums", filter: ["==", ["get", "m"], 1], layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": true },
       paint: { "text-color": ["case", ["==", ["get", "m"], 1], "#ffffff", M.label] } });
     pmap.getSource("actual").setData(fc(actual)); pmap.getSource("best").setData(fc(best)); pmap.getSource("pstops").setData(fc(pts));
     pmap.getSource("pdepot").setData(fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]));
@@ -597,9 +602,10 @@ function kmChart(rows) {
   let g = "";
   for (const f of [1 / 3, 2 / 3, 1]) { const y = H - B - f * (H - B - T); g += `<line x1="${L}" x2="${W - R + 6}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/><text x="${W - 2}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="gl">${Math.round(max * f)} km</text>`; }
   days.forEach((d, i) => {
-    let y = H - B; const part = d === localDay();
-    for (const v of vansIn) { const r = rows.find(r => r.day === d && r.vehicle_id === v.vehicle_id); if (!r) continue; const h = (+r.km / max) * (H - B - T); y -= h;
-      g += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" fill="${esc(v.ink)}"${part ? ` opacity=".35"` : ""}><title>${esc(v.vehicle)} ${md(d)} ${(+r.km).toFixed(1)} km${part ? "（途中）" : ""}</title></rect>`; }
+    // One bar per day in one ink; today (still running) is the one highlight. The split by van is in the tooltip.
+    const part = d === localDay(), h = (tot[i] / max) * (H - B - T), y = H - B - h;
+    const by = rows.filter(r => r.day === d && +r.km > 0).sort((a, b) => b.km - a.km).map(r => `${r.vehicle} ${(+r.km).toFixed(1)} km`).join("\n");
+    g += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" class="${part ? "bar now" : "bar"}"><title>${md(d)} 合計 ${tot[i].toFixed(1)} km${part ? "（途中）" : ""}\n${esc(by)}</title></rect>`;
     if (part) g += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="gl">途中</text>`;
     if (i % 7 === 0 || i === days.length - 1) g += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${new Date(d + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric" })}</text>`;
   });
@@ -611,7 +617,7 @@ async function loadInsights() {
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("skpis").hidden = !sv.jobs;
   // Service visits have time windows and urgent repairs, so a shortest-distance reorder is the wrong advice there.
-  $("routesugg").hidden = !!sv.jobs;
+  $("routesugg").hidden = !!sv.jobs; $("spotsbox").hidden = !!sv.jobs;
   if (sv.jobs) {
     $("skpis").innerHTML = kp("作業", sv.jobs, "件", Object.entries(sv.by_kind || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} ${n}`).join("・"))
       + kp("時間内到着率", sv.on_time_pct, "%", "約束の訪問時間帯内に到着した割合")
@@ -719,14 +725,18 @@ function gantt() {
     return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };
   $("gantt").innerHTML = head + [...rows.entries()].map(([k, r]) => `<div class="g-row${k === "" ? " g-open" : ""}"><span class="g-van"><span class="van" style="background:${esc(r.ink)}"></span>${k === "" ? `${esc(r.name)}<small>${r.list.length}件</small>` : `${esc(r.driver || r.name)}<small>${r.driver ? esc(r.name) : ""}</small>`}</span><span class="g-track" style="height:${lanes(r.list) * 28 + 2}px">${hours.map(h => `<i class="g-h" style="left:${(h - JH0) / (JH1 - JH0) * 100}%"></i>`).join("")}${r.list.map(blk).join("")}${nowAt}</span></div>`).join("");
+  tinyBlocks();
 }
+// A block narrower than its text shows no text; the name is in the tooltip.
+function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => b.classList.toggle("tiny", b.offsetWidth < 70)); }
+addEventListener("resize", tinyBlocks);
 function jobMap(j) {
   if (!jmap) jmap = miniMap("jmap"); else jmap.resize();
   if (!jmap || !j) return;
   whenReady(jmap, () => {
     const vansF = near.map(n => ({ type: "Feature", properties: { ink: n.ink, n: n.vehicle }, geometry: { type: "Point", coordinates: [n.lon, n.lat] } }));
     put(jmap, "nv", fc(vansF), { type: "circle", paint: { "circle-radius": 7, "circle-color": ["get", "ink"], "circle-stroke-color": M.halo, "circle-stroke-width": 2 } });
-    put(jmap, "nvl", fc(vansF), { type: "symbol", layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top" }, paint: { "text-color": M.label, "text-halo-color": M.halo, "text-halo-width": 1.6 } });
+    put(jmap, "nvl", fc(vansF), { type: "symbol", layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-offset": [0, 1.2], "text-anchor": "top" }, paint: { "text-color": M.label, "text-halo-color": M.halo, "text-halo-width": 1.6 } });
     put(jmap, "site", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [j.lon, j.lat] } }]),
       { type: "circle", paint: { "circle-radius": 9, "circle-color": M.depot, "circle-stroke-color": M.halo, "circle-stroke-width": 3 } });
     const pts = [[j.lon, j.lat], ...near.slice(0, 4).map(n => [n.lon, n.lat])];
@@ -741,7 +751,7 @@ async function showJob(id) {
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
-    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><a class="link" href="#sites" data-site="${esc(j.location_id)}">現場の履歴</a></div>
+    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
         ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : `${hm(j.window_start)}–${hm(j.window_end)}`)}
@@ -762,7 +772,7 @@ async function showJob(id) {
       <td>${n.state === "作業中" ? `作業中（${hm(n.free_at)}終了予定）<small>${esc(n.busy_site)}</small>` : n.state === "営業所" ? "営業所で待機" : "移動中"}</td>
       <td class="num"><b>${n.eta_min}分</b><small>${n.km} km</small></td>
       <td class="num">${n.left_today ? `${n.left_today}件<small>${n.next_at ? `次 ${hm(n.next_at)}` : ""}</small>` : `<span class="mut">なし</span>`}</td>
-      <td class="act">${j.vehicle_id === n.vehicle_id ? `<span class="mut">担当中</span>` : `<button class="btn${i === 0 ? "" : " ghost"} sm" data-a="${esc(n.vehicle_id)}">手配</button>`}</td></tr>`).join("")}</tbody></table>`
+      <td class="act">${j.vehicle_id === n.vehicle_id ? `<span class="mut">担当中</span>` : `<button class="btn${i === 0 ? "" : " ghost"} sm" data-a="${esc(n.vehicle_id)}">手配する</button>`}</td></tr>`).join("")}</tbody></table>`
     : `<p class="mut">本日稼働中の車両はありません。</p>`;
   jobMap(j);
 }
@@ -820,7 +830,7 @@ async function loadSites() {
     const rows = siteList.filter(s => !q || [s.name, s.address, s.customer, s.kind].some(x => (x || "").includes(q)))
       .sort((a, b) => (b.repairs_90d >= 3) - (a.repairs_90d >= 3) || b.repairs_90d - a.repairs_90d || a.name.localeCompare(b.name, "ja"));
     $("scount").textContent = `${rows.length}件`;
-    $("stable").tBodies[0].innerHTML = rows.slice(0, 300).map(s => `<tr class="click${siteSel === s.id ? " sel" : ""}" data-s="${esc(s.id)}"><td data-l="現場"><b>${esc(s.name)}</b><small class="mut"> ${esc(s.address || "")}</small></td><td data-l="種類">${esc(s.kind || "")}</td><td class="num" data-l="訪問">${s.visits}</td><td data-l="前回">${s.last ? md(localDay(new Date(s.last))) : "—"}</td><td data-l="次回">${s.next ? md(localDay(new Date(s.next))) : "—"}</td><td class="num${s.repairs_90d >= 3 ? " wa" : ""}" data-l="修理">${s.repairs_90d}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">見つかりません。</p></td></tr>`;
+    $("stable").tBodies[0].innerHTML = rows.slice(0, 300).map(s => `<tr class="click${siteSel === s.id ? " sel" : ""}" data-s="${esc(s.id)}"><td data-l="現場"><b>${esc(s.name)}</b><small class="mut"> ${esc(s.address || "")}</small></td><td data-l="種類">${esc(s.kind || "")}</td><td class="num" data-l="訪問">${s.visits}</td><td data-l="前回">${s.last ? md(localDay(new Date(s.last))) : "—"}</td><td data-l="次回点検"${s.next && daysTo(localDay(new Date(s.next))) < 0 ? ' class="wa"' : ""}>${s.next ? md(localDay(new Date(s.next))) + (s.next_booked ? "・予約済" : daysTo(localDay(new Date(s.next))) < 0 ? "・期限切れ" : "") : "—"}</td><td class="num${s.repairs_90d >= 3 ? " wa" : ""}" data-l="修理">${s.repairs_90d}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">見つかりません。</p></td></tr>`;
   };
   $("sq").oninput = draw; draw();
   const heavy = siteList.filter(s => s.repairs_90d >= 3).length;
@@ -840,7 +850,7 @@ async function showSite(id) {
       <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} ${esc(v.driver || "")}` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<br>${esc(v.note)}` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
 }
 $("stable").addEventListener("click", e => { const r = e.target.closest("tr[data-s]"); if (r) showSite(r.dataset.s); });
-const views = { today: loadToday, jobs: loadJobs, sites: loadSites, roll: loadRoll, vehicles: loadVehicles, insights: loadInsights, records: loadRecords, team: loadTeam };
+const views = { today: loadToday, jobs: loadJobs, sites: loadSites, roll: loadRoll, vehicles: loadVehicles, settings: loadSettings, insights: loadInsights, records: loadRecords, team: loadTeam };
 function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   document.querySelectorAll(".view").forEach(s => s.hidden = s.id !== "v-" + v);

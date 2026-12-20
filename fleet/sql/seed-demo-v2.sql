@@ -14,7 +14,7 @@ begin
       and not exists (select 1 from auth.users u where u.id = m.user_id)
       and not exists (select 1 from checks c where c.driver_id = m.user_id)
       and not exists (select 1 from drives d where d.driver_id = m.user_id);
-    delete from members m where m.company_id = co and m.display_name = '高橋 誠（サンプル）'
+    delete from members m where m.company_id = co and m.display_name = '高橋 誠'
       and not exists (select 1 from auth.users u where u.id = m.user_id);
     delete from locations where company_id = co and (name like '%丁目 自販機%' or name ~ '^S-[0-9]{3} ' or external_id ~ '^C-[0-9]{4}$');
     return 'done';
@@ -32,8 +32,8 @@ begin
   delete from stops where vehicle_id = any(vs);
   delete from check_corrections where check_id in (select id from checks where vehicle_id = any(vs));
   delete from checks where vehicle_id = any(vs);
-  delete from detectors where company_id = co and model like '%（サンプル）';
-  delete from safety_managers where company_id = co and name = '高橋 誠（サンプル）';
+  delete from detectors where company_id = co and model in ('据置型 AD-500', '携帯型 AD-M2');
+  delete from safety_managers where company_id = co and name = '高橋 誠';
   delete from vehicles where id = any(vs);
   return 'more';
 end $$;
@@ -69,19 +69,19 @@ begin
     select co, ofc, auth.uid(), display_name, 'manager', day0 - 400, day0 - 392 from members where user_id = auth.uid();
   end if;
   -- the deputy is a sample manager account, so the checks they confirm carry their name
-  insert into members (user_id, company_id, office_id, role, display_name) values (dep, co, ofc, 'manager', '高橋 誠（サンプル）');
+  insert into members (user_id, company_id, office_id, role, display_name) values (dep, co, ofc, 'manager', '高橋 誠');
   insert into safety_managers (company_id, office_id, user_id, name, role, appointed_on, notified_on)
-  values (co, ofc, dep, '高橋 誠（サンプル）', 'deputy', day0 - 200, day0 - 191);
+  values (co, ofc, dep, '高橋 誠', 'deputy', day0 - 200, day0 - 191);
   insert into detectors (company_id, office_id, name, model, serial, bought_on, checked_on, sensor_due, max_uses, kind)
-  values (co, ofc, '事務所 1号機', 'ALC-PRO II（サンプル）', 'AP2-30418', day0 - 380, day0 - 3, day0 + 40, null, 'office')
+  values (co, ofc, '事務所 1号機', '据置型 AD-500', 'AP2-30418', day0 - 380, day0 - 3, day0 + 40, null, 'office')
   returning detectors.id into nid;
   insert into detectors (company_id, office_id, name, model, serial, bought_on, checked_on, sensor_due, max_uses, kind)
-  values (co, ofc, '事務所 2号機', 'ALC-PRO II（サンプル）', 'AP2-30422', day0 - 380, day0 - 3, day0 + 40, null, 'office')
+  values (co, ofc, '事務所 2号機', '据置型 AD-500', 'AP2-30422', day0 - 380, day0 - 3, day0 + 40, null, 'office')
   returning detectors.id into n2;
   -- a portable detector rides in every van for 直行・直帰 days
   for x, i in select e, o from jsonb_array_elements(vans) with ordinality t(e, o) loop
     insert into detectors (company_id, office_id, name, model, serial, bought_on, checked_on, sensor_due, max_uses, kind, vehicle_id)
-    select co, ofc, v.name || ' 携帯', 'ALC-mini（サンプル）', 'AM-' || (51200 + i * 37)::text, day0 - 300, day0 - 1 - (i % 5)::int, day0 + 60 + i * 9, 1000, 'portable', v.id
+    select co, ofc, v.name || ' 携帯', '携帯型 AD-M2', 'AM-' || (51200 + i * 37)::text, day0 - 300, day0 - 1 - (i % 5)::int, day0 + 60 + i * 9, 1000, 'portable', v.id
     from vehicles v where v.id = (x #>> '{}')::uuid
     returning detectors.id into did;
     ports := ports || to_jsonb(did);
@@ -120,7 +120,7 @@ begin
     ch := gen_random_uuid();
     detv := case when (r->>'method') = 'in_person' then case when v % 2 = 0 then det else det2 end else (ids->'port'->>v)::uuid end;
     -- two people confirm: mostly the deputy (高橋), sometimes you; always within 1-5 minutes
-    if dep is not null and (v + d) % 3 <> 0 then cby := dep; cname := '高橋 誠（サンプル）'; crole := '副安全運転管理者';
+    if dep is not null and (v + d) % 3 <> 0 then cby := dep; cname := '高橋 誠'; crole := '副安全運転管理者';
     else cby := mgr; cname := mname; crole := '安全運転管理者'; end if;
     cdelay := make_interval(mins => ((v * 7 + d) % 5) + 1);
     pend_pre := (r->>'pre')::int >= cutoff; pend_post := (r->>'post')::int >= cutoff;

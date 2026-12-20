@@ -120,7 +120,7 @@
       addLayer(l) { layers.push(JSON.parse(JSON.stringify(l))); render(); },
       setPaintProperty(id, k, v) { const l = m.getLayer(id); if (l) { (l.paint = l.paint || {})[k] = v; render(); } },
       resize() {},
-      jumpTo({ center, zoom }) { if (am) am.map.region = new mapkit.CoordinateRegion(C(center[0], center[1]), new mapkit.CoordinateSpan(0.01, 0.012)); },
+      jumpTo({ center, zoom }) { if (am?.map) am.map.region = new mapkit.CoordinateRegion(C(center[0], center[1]), new mapkit.CoordinateSpan(0.01, 0.012)); },
       fit(coords) { am?.fit(coords, false); }
     };
     const ev = (x, p) => {
@@ -151,8 +151,35 @@
       }
       am.draw({ lines, dots });
     }
-    create(el, { center: opts.center, dark: true }).then(a => { am = a; m._ready = true; render(); m.fire("kfready"); });
+    const ready = a => { am = a; m._ready = true; render(); m.fire("kfready"); };
+    create(el, { center: opts.center, dark: true }).then(ready).catch(() => ready(plain(el)));
     return m;
+  }
+
+  // When no map can load (offline, blocked), still show the routes and points on a plain background.
+  function plain(el) {
+    el.innerHTML = "";
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "plainmap"); svg.style.cssText = "width:100%;height:100%;display:block;color:var(--text);background:var(--map-bg,#eceeed)";
+    el.appendChild(svg);
+    let last = { lines: [], dots: [] };
+    const paint = () => {
+      const W = el.clientWidth || 600, H = el.clientHeight || 400, pts = [...last.lines.flatMap(l => l.coords), ...last.dots.map(d => d.coord)];
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
+      if (!pts.length) return;
+      const k = Math.cos(pts[0][1] * Math.PI / 180);
+      let x0 = Math.min(...pts.map(p => p[0] * k)), x1 = Math.max(...pts.map(p => p[0] * k)), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+      const span = Math.max(x1 - x0, y1 - y0, 0.004), sc = Math.min((W - 60) / Math.max(x1 - x0, span * 0.2), (H - 60) / Math.max(y1 - y0, span * 0.2));
+      const X = p => W / 2 + (p[0] * k - (x0 + x1) / 2) * sc, Y = p => H / 2 - (p[1] - (y0 + y1) / 2) * sc;
+      const el_ = (t, a) => { const e = document.createElementNS(NS, t); for (const [n, v] of Object.entries(a)) e.setAttribute(n, v); svg.appendChild(e); return e; };
+      last.lines.forEach(l => el_("polyline", { points: l.coords.map(c => `${X(c).toFixed(1)},${Y(c).toFixed(1)}`).join(" "), fill: "none", stroke: l.color || "#888", "stroke-width": l.width || 3, "stroke-opacity": l.opacity ?? 1, "stroke-linecap": "round", "stroke-linejoin": "round", ...(l.dash ? { "stroke-dasharray": l.dash.map(n => n * (l.width || 3)).join(" ") } : {}) }));
+      last.dots.forEach(d => {
+        if (d.text != null && !d.fill) { const t = el_("text", { x: X(d.coord), y: Y(d.coord) + (d.below ? 18 : 4), "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "currentColor" }); t.textContent = d.text; return; }
+        el_("circle", { cx: X(d.coord), cy: Y(d.coord), r: (d.size || 10) / 2, fill: d.fill || "#888", stroke: d.stroke || "none", "stroke-width": d.ring || 0, opacity: d.opacity ?? 1 });
+      });
+    };
+    new ResizeObserver(paint).observe(el);
+    return { map: null, draw(d) { last = d; paint(); }, fit() { paint(); }, resize: paint, destroy() {} };
   }
 
   window.AppleMap = { available: () => !!cfg.mapkitToken, load, create, compat };
