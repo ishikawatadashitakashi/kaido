@@ -703,7 +703,14 @@ function kmChart(rows) {
 }
 async function loadInsights() {
   const T = localDay(), F = addDays(T, -30);
-  const [st0, vd, sp, pl, sv] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T), api.svcStats(F, T).catch(() => ({}))]);
+  const [st0, vd, sp, pl, sv, rt] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T), api.svcStats(F, T).catch(() => ({})), api.ratings(F, T).catch(() => null)]);
+  // お客様の評価: the share in one line, then every 不満 visit so the manager can call back.
+  $("ratebox").hidden = !rt || !rt.n;
+  if (rt && rt.n) {
+    const pc = n => Math.round(100 * n / rt.n);
+    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（完了 ${rt.asked}件のうち）` : ""}</span></p>`
+      + (rt.low || []).map(l => `<div><div><b>${esc(l.site)}</b><p>${md(l.at.slice(0, 10))}・${esc(l.kind)}・${esc(l.tech || "")}${l.note ? `・${esc(l.note)}` : ""}</p></div><span class="pill">不満</span></div>`).join("");
+  }
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("skpis").hidden = !sv.jobs;
   // Service visits have time windows and urgent repairs, so a shortest-distance reorder is the wrong advice there.
@@ -759,9 +766,11 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  async ratings(f, t) { if (demo) return { n: 52, good: 46, ok: 5, bad: 1, asked: 61, low: [{ site: "らーめん 銀杏", at: "2026-12-16T05:20:00Z", kind: "修理", tech: "加藤 さくら", note: "部品取り寄せのため再訪問" }] };
+    const { data, error } = await sb.rpc("rating_stats", { p_from: f, p_to: t }); if (error) throw error; return data; },
   async jobReport(id) {
-    if (demo) return { photos: [{ when: "before" }, { when: "before" }, { when: "after" }, { when: "after" }], signature_path: "demo", signed_by: "料理長 森", report_path: "demo" };
-    const { data, error } = await sb.from("jobs").select("photos, signature_path, signed_by, report_path").eq("id", id).single(); if (error) throw error; return data; },
+    if (demo) return { photos: [{ when: "before" }, { when: "before" }, { when: "after" }, { when: "after" }], signature_path: "demo", signed_by: "料理長 森", report_path: "demo", rating: 3 };
+    const { data, error } = await sb.from("jobs").select("photos, signature_path, signed_by, report_path, rating").eq("id", id).single(); if (error) throw error; return data; },
   async signed(paths) {
     if (!paths.length) return {};
     const { data } = await sb.storage.from("fleet-photos").createSignedUrls(paths, 600);
@@ -886,11 +895,12 @@ async function jobReport(j) {
   try { r = await api.jobReport(j.id); } catch { return; }
   if (jsel !== j.id || !r) return;
   const ph = r.photos || [];
-  if (!ph.length && !r.signature_path && !r.report_path) return;
+  if (!ph.length && !r.signature_path && !r.report_path && !r.rating) return;
   const urls = !demo ? await api.signed([...ph.map(p => p.path), r.signature_path, r.report_path].filter(Boolean)) : {};
   const tile = (p, label) => urls[p.path] ? `<a href="${esc(urls[p.path])}" target="_blank" rel="noopener"><img src="${esc(urls[p.path])}" alt="${label}" loading="lazy"></a>` : `<span class="ph">${label}</span>`;
   const group = (when, label) => { const g = ph.filter(p => p.when === when); return g.length ? `<div><small>${label} ${g.length}枚</small><div class="phs">${g.map(p => tile(p, label)).join("")}</div></div>` : ""; };
   $("jrep").innerHTML = `<h3 class="railh">作業報告</h3><div class="jrep">${group("before", "作業前")}${group("after", "作業後")}
+    ${r.rating ? `<div><small>お客様の評価</small><b class="${r.rating === 1 ? "wa" : ""}">${["", "不満", "ふつう", "満足"][r.rating]}</b></div>` : ""}
     ${r.signature_path ? `<div><small>確認のサイン${r.signed_by ? `・${esc(r.signed_by)}様` : ""}</small><div class="phs">${urls[r.signature_path] ? `<img class="sig" src="${esc(urls[r.signature_path])}" alt="サイン">` : `<span class="ph sig">サイン</span>`}</div></div>` : ""}</div>
     ${r.report_path ? `<p>${urls[r.report_path] ? `<a class="btn ghost sm" href="${esc(urls[r.report_path])}" target="_blank" rel="noopener">作業報告書（PDF）を開く</a>` : `<span class="btn ghost sm" aria-disabled="true">作業報告書（PDF）</span>`}</p>` : ""}`;
 }

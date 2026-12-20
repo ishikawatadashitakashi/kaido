@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=34" rel="stylesheet">
+<link href="style.css?v=35" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -195,6 +195,10 @@
     <div class="ch"><h2>故障の多い現場</h2><span class="mut">30日間・修理2回以上</span></div>
     <div class="list" id="repeat"></div>
    </div>
+   <div class="card" id="ratebox" hidden>
+    <div class="ch"><h2>お客様の評価</h2><span class="mut">30日間・サインのときに回答</span></div>
+    <div id="rates"></div>
+   </div>
    <div class="card chart">
     <div class="ch"><h2>日別の走行距離</h2><span class="mut">全車両の合計</span></div>
     <div id="kmchart"></div>
@@ -336,6 +340,6 @@
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>

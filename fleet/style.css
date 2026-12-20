@@ -723,3 +723,7 @@ tr:hover .rowmenu summary{opacity:1}
 .phs img,.phs .ph{width:64px;height:64px;border-radius:4px;border:1px solid var(--border);object-fit:cover;display:grid;place-items:center;background:var(--raised);color:var(--muted);font-size:11px}
 .phs .sig{width:120px;object-fit:contain;background:#fff}
 #jrep .jrep,#jrep p{margin-left:16px;margin-right:16px}#jrep p{margin-top:4px;margin-bottom:12px}
+.rsum{font-size:14px;margin:0;padding:12px 16px;border-bottom:1px solid var(--border)}
+#rates>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border)}
+#rates>div:last-child{border-bottom:0}
+#rates p{margin:2px 0 0;color:var(--muted);font-size:12px}
