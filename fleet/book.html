@@ -29,6 +29,7 @@ tr.alc td{background:#fdf0e4}
 .sign div{border:1px solid #c9cccd;width:84px;height:64px;padding:4px 6px;color:#5e6163;font-size:10px}
 .sign div+div{border-left:0}
 footer{margin-top:10px;color:#5e6163;font-size:10px}
+@media screen and (max-width:700px){.tw{overflow-x:auto}}
 @media print{body{background:#fff}.tools{display:none}.page{margin:0;padding:0;max-width:none;border-radius:0}thead{display:table-header-group}tr{break-inside:avoid}}
 </style>
 <script>if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
@@ -40,10 +41,10 @@ footer{margin-top:10px;color:#5e6163;font-size:10px}
   <div><h1>酒気帯び確認記録簿</h1><p id="period"></p></div>
   <dl id="head"></dl>
  </header>
- <table>
+ <div class="tw"><table>
   <thead><tr><th>日時</th><th>区分</th><th>運転者</th><th>自動車登録番号</th><th>確認方法</th><th>検知器</th><th>酒気帯び</th><th>体調</th><th>日常点検</th><th>確認者</th><th>指示事項・その他</th></tr></thead>
   <tbody id="rows"></tbody>
- </table>
+ </table></div>
  <div class="sign"><div>安全運転管理者</div><div>副安全運転管理者</div></div>
  <footer id="foot"></footer>
 </div>
