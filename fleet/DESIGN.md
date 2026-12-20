@@ -24,3 +24,5 @@ calm and dense, with nothing that reads as generated.
 - App: native large titles on top-level tabs (same spot, collapse on scroll), system sheets, 44pt targets.
 - Map: one solid line per van; small pins without text (numbered visits, depot, amber gauge for speeding, P for stops);
   times and names live in the timeline bar, never on the map.
+- Add forms (車両, 検知器, 招待, 安全運転管理者) open in a dialog from a button in the page or section header; the list comes first.
+- Status columns show only exceptions (ロック中, 無効, 位置情報オフ); a normal row leaves the cell empty.

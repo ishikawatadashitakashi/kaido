@@ -321,6 +321,7 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 .g-job.parts{background:color-mix(in srgb,var(--ink) 12%,var(--sheet));color:var(--text)}
 .g-job.late:not(.open){background:light-dark(#f2c66b,#8a6416);color:light-dark(#3d2a00,#fff3d6)}
 .g-job.tiny{padding:0}.g-job.tiny span{visibility:hidden}
+.g-job.tiny:not(.em):not(.dot)::after{content:attr(data-code);position:absolute;inset:0 0 0 3px;display:grid;place-items:center;font-size:12px;line-height:1}
 .g-job.tiny.em::before{margin:0 0 0 3px}
 .g-job.em::before{content:"!";display:inline-block;margin-right:3px;font-weight:700}
 .g-job.em span{display:inline}

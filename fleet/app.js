@@ -311,7 +311,7 @@ function renderToday() {
     <td class="num" data-l="運転前">${b.pre_at && !b.inspection_ok ? `<span class="pill" title="日常点検で要確認">点検</span> ` : ""}${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">${esc(b.holiday || "休み")}</span>` : `<span class="pill">未実施</span>`}${b.holiday_work ? ` <span class="pill hol">休日出勤</span>` : ""}</td>
     <td class="num" data-l="運転後">${b.post_at ? mg(b.post_alcohol, b.post_at) : `<span class="mut">—</span>`}</td>
     <td class="st">${strip(b)}</td>
-    <td class="num" data-l="走行">${(b.distance_m_today / 1000).toFixed(1)}<small> km</small></td>
+    <td class="num" data-l="走行">${b.rest && !b.distance_m_today ? `<span class="mut">—</span>` : `${(b.distance_m_today / 1000).toFixed(1)}<small> km</small>`}</td>
     <td data-l="日報" title="${esc(b.note || "")}">${rep(b)}</td></tr>`).join("")
     : `<tr><td colspan="7"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
 }
@@ -382,7 +382,7 @@ async function loadVehicles() {
   const vs = await api.vehicles();
   $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
   const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
-  $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : `<span class="ok">運行可</span>`}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両が登録されていません。上のフォームから追加してください。</p></td></tr>`);
+  $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両が登録されていません。「車両を追加」から登録してください。</p></td></tr>`);
 }
 let recs = [];
 const KIND = { pre: "運転前", post: "運転後" }, METH = { in_person: "対面", remote_video: "ビデオ通話", remote_phone: "電話" };
@@ -508,7 +508,7 @@ $("dtable").addEventListener("click", async e => { const b = e.target.closest("b
 $("dform").addEventListener("submit", async e => {
   e.preventDefault();
   const port = $("dkind").value === "portable";
-  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay(), kind: port ? "portable" : "office", vehicle_id: port ? $("dvan").value || null : null }); e.target.reset(); $("dvan").parentElement.hidden = true; jdates(); loadDetectors(); }
+  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay(), kind: port ? "portable" : "office", vehicle_id: port ? $("dvan").value || null : null }); e.target.reset(); $("dvan").parentElement.hidden = true; jdates(); e.target.closest("dialog").close(); loadDetectors(); }
   catch (err) { alertErr(err); }
 });
 async function loadManagers(team) {
@@ -520,7 +520,7 @@ async function loadManagers(team) {
 $("mgrtable").addEventListener("click", async e => { const b = e.target.closest("button[data-s]"); if (!b) return; if (!confirm("本日付で解任し、一覧から外しますか？")) return; try { await api.endManager(b.dataset.s); loadTeam(); } catch (err) { alertErr(err); } });
 $("mform").addEventListener("submit", async e => {
   e.preventDefault(); const sel = $("suser").selectedOptions[0];
-  try { await api.addManager({ user_id: sel.value, name: sel.textContent, role: $("srole").value, appointed_on: $("sfrom").value, notified_on: $("snote").value || null }); e.target.reset(); loadTeam(); }
+  try { await api.addManager({ user_id: sel.value, name: sel.textContent, role: $("srole").value, appointed_on: $("sfrom").value, notified_on: $("snote").value || null }); e.target.reset(); e.target.closest("dialog").close(); loadTeam(); }
   catch (err) { alertErr(err); }
 });
 async function loadTeam() {
@@ -535,7 +535,7 @@ async function loadTeam() {
   const myId = live ? (await sb.auth.getUser()).data.user?.id : null;
   const loc = { when_in_use: "位置情報「使用中のみ」", denied: "位置情報オフ", off: "位置情報オフ" };
   $("ttable").tBodies[0].innerHTML = t.map(m => `<tr class="${m.active === false ? "off" : ""}"><td>${esc(m.display_name)}</td><td>${role[m.role] || esc(m.role)}</td>
-    <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
+    <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : ""}</td>
     <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td>${licCell(m)}${L.has(m.user_id) && m.active !== false ? ` <button class="link" data-lic="${esc(m.user_id)}">編集</button>` : ""}</td>
     <td class="rowmenu">${(() => { const items = (m.active !== false && m.role === "driver" ? `<button data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : "") + (m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : "") + (m.role !== "admin" && m.user_id !== myId ? `<button class="${m.active === false ? "" : "danger"}" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""); return items ? `<details><summary aria-label="${esc(m.display_name)}の操作">…</summary><div class="menu">${items}</div></details>` : ""; })()}</td></tr>`).join("");
@@ -554,13 +554,13 @@ async function openLicence(uid) {
   $("licdlg").showModal();
 }
 $("lcancel").addEventListener("click", () => $("licdlg").close());
-$("lform").addEventListener("submit", async e => { e.preventDefault();
+$("licform").addEventListener("submit", async e => { e.preventDefault();
   const num = $("lnum").value.replace(/\D/g, "");
   try { await api.setLicence(licUser, { number: num || null, cls: $("lclass").value, expires: $("lexp").value, checked: $("lchk").value }); $("licdlg").close(); loadTeam(); } catch (err) { alertErr(err); } });
 $("vform").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { name: $("vname").value.trim(), plate: $("vplate").value.trim() || null, shaken_due: $("vshaken").value || null, periodic_inspection_due: $("vperiodic").value || null };
-  try { await api.addVehicle(v); e.target.reset(); loadVehicles(); } catch (err) { alertErr(err); }
+  try { await api.addVehicle(v); e.target.reset(); e.target.closest("dialog").close(); loadVehicles(); } catch (err) { alertErr(err); }
 });
 // ---------- invites, 氏名, holidays, incidents ----------
 $("iform").addEventListener("submit", async e => { e.preventDefault();
@@ -741,7 +741,7 @@ async function loadInsights() {
       { type: "circle", paint: { "circle-radius": ["get", "r"], "circle-color": dark ? "#F0924A" : "#E07A2C", "circle-opacity": 0.55, "circle-stroke-color": dark ? "#F0924A" : "#E07A2C", "circle-stroke-width": 1 } });
     fitTo(smap, sp.map(s => [s.lon, s.lat]));
   });
-  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h != null ? `${(+v.stops_per_h).toFixed(1)}<small> 件</small>` : "—"}</td><td class="num">${(+v.dwell_min).toFixed(1)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding >= 5 ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
+  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${Math.round(+v.dwell_min)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding >= 5 ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">運行記録がまだありません。</p></td></tr>`;
   labelCells($("itable"));
 }
 $("repeat").addEventListener("click", e => { const a = e.target.closest("[data-site]"); if (a) siteSel = a.dataset.site; });
@@ -814,13 +814,13 @@ function gantt() {
     const w = Math.max(1.6, jpos(e) - jpos(s));
     const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "breach" || j.sla === "risk") && !["cancelled", "done"].includes(j.status) ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
     const win = j.window_start && j.window_end && j.kind !== "emergency" ? `<i class="g-win" style="left:${jpos(j.window_start)}%;width:${jpos(j.window_end) - jpos(j.window_start)}%"></i>` : "";
-    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
+    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" data-code="${({ "定期点検": "点", "修理": "修", "設置": "設", "部品納品": "納" })[j.kind_ja] || ""}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };
   $("gantt").innerHTML = head + [...rows.entries()].map(([k, r]) => `<div class="g-row${k === "" ? " g-open" : ""}"><span class="g-van"><span class="van" style="background:${esc(r.ink)}"></span>${k === "" ? `${esc(r.name)}<small>${r.list.length}件</small>` : `${esc(r.driver || r.name)}<small>${r.driver ? esc(r.name) : ""}</small>`}</span><span class="g-track" style="height:${lanes(r.list) * 28 + 2}px">${hours.map(h => `<i class="g-h" style="left:${(h - JH0) / (JH1 - JH0) * 100}%"></i>`).join("")}${r.list.map(blk).join("")}${nowAt}</span></div>`).join("");
   tinyBlocks();
 }
-// A block narrower than its text shows no text; the name is in the tooltip.
-function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => b.classList.toggle("tiny", b.offsetWidth < 70)); }
+// A block narrower than its text shows the kind's one-letter code (点 修 設 納); the name is in the tooltip.
+function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => { b.classList.toggle("tiny", b.offsetWidth < 70); b.classList.toggle("dot", b.offsetWidth < 18); }); }
 addEventListener("resize", tinyBlocks);
 function jobMap(j) {
   if (!jmap) jmap = miniMap("jmap"); else jmap.resize();
@@ -1019,3 +1019,9 @@ else {
   });
 }
 }
+
+// Add forms live in dialogs opened from the page header (one primary button per area).
+document.addEventListener("click", e => {
+  const o = e.target.closest("[data-open]"); if (o) { const d = document.getElementById(o.dataset.open); d.querySelector("form")?.reset(); const c = d.querySelector(".code"); if (c) c.hidden = true; d.showModal(); return; }
+  const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close();
+});
