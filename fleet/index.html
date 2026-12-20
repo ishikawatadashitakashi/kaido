@@ -175,7 +175,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <button class="btn">保存</button>
    <p class="rule" id="crule"></p>
   </form>
-   <div class="title sec"><div><h2>LINE WORKSに通知</h2><details class="tip"><summary aria-label="説明"></summary><p>「対応が必要」のお知らせ（アルコール検知、点検の未実施、速度超過など）を、LINE WORKSのトークルームにも送ります。LINE WORKSの管理画面で無料の「Incoming Webhook」アプリを追加し、通知を受けたいトークルームにそのボットを招待して、発行されたURLをここに貼り付けてください。トークルームは管理者だけのものにしてください。</p></details></div></div>
+   <div class="title sec"><div><h2>LINE WORKSに通知</h2><details class="tip"><summary aria-label="説明"></summary><p>「対応が必要」のお知らせ（アルコール検知、点検の未実施、速度超過など）を、LINE WORKSのトークルームにも送ります。LINE WORKSの管理画面で無料の「Incoming Webhook」アプリを追加し、通知を受けたいトークルームにそのボットを招待して、発行されたURLをここに貼り付けてください。トークルームは管理者だけのものにしてください。たくさん続いたときは10分に10件までにして、残りは件数をまとめて最大20分後に送ります（アルコール検知・事故の報告はいつもすぐ送ります）。</p></details></div></div>
   <form id="lwform" class="card form">
    <label>Webhook URL<input id="lwurl" type="url" placeholder="https://webhook.worksmobile.com/message/…" autocomplete="off" spellcheck="false"></label>
    <label class="chk"><input type="checkbox" id="lwnames"> 名前と測定値も送る（管理者だけのトークルームのときだけ）</label>

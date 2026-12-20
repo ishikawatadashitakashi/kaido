@@ -97,7 +97,7 @@ grant execute on function lineworks_test() to authenticated;
 -- * Sample loads and bulk seeding (fleet.seeding) never post.
 -- * At most 10 posts per company per 10 minutes; the rest are counted and a summary goes out when the
 --   window ends (next alert, or the 10-minute pg_cron sweep below), so a burst never floods the room.
---   アルコール検知 and pin_lock are never held.
+--   アルコール検知, 事故・ヒヤリハット and pin_lock are never held.
 -- * Room members may not all be managers, so by default the post names only the van and what happened,
 --   not the person or the reading. 設定 can turn names on.
 create or replace function alerts_lineworks() returns trigger
@@ -108,8 +108,8 @@ begin
   begin
     select * into h from company_hooks where company_id = new.company_id for update;
     if h.lineworks_url is null then return new; end if;
-    -- アルコール検知 and a locked PIN always go out at once and never use up the cap.
-    if new.kind in ('alcohol', 'pin_lock') then
+    -- アルコール検知, 事故・ヒヤリハット and a locked PIN always go out at once and never use up the cap.
+    if new.kind in ('alcohol', 'pin_lock', 'incident') then
       null;
     elsif h.window_start is null or h.window_start < now() - interval '10 minutes' then
       if h.held > 0 then
@@ -155,9 +155,12 @@ declare h record; n int := 0;
 begin
   for h in select company_id, held from company_hooks
             where lineworks_url is not null and held > 0 and window_start < now() - interval '10 minutes' for update skip locked loop
-    perform lineworks_send(h.company_id, 'Kaidō Fleet', format('直前の10分間に、ほか%s件のお知らせがありました。ダッシュボードで確認してください。', h.held));
-    update company_hooks set held = 0, window_start = null, window_n = 0 where company_id = h.company_id;
-    n := n + 1;
+    begin  -- one company's failure never stops the others
+      perform lineworks_send(h.company_id, 'Kaidō Fleet', format('直前の10分間に、ほか%s件のお知らせがありました。ダッシュボードで確認してください。', h.held));
+      update company_hooks set held = 0, window_start = null, window_n = 0 where company_id = h.company_id;
+      n := n + 1;
+    exception when others then null;
+    end;
   end loop;
   return n;
 end $$;
@@ -166,5 +169,8 @@ do $$ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
     perform cron.unschedule(jobid) from cron.job where jobname = 'fleet-lineworks-flush';
     perform cron.schedule('fleet-lineworks-flush', '*/10 * * * *', 'select public.lineworks_flush()');
+  else
+    -- Supabase: Database > Extensions > pg_cron を有効にしてから、このファイルをもう一度実行してください。
+    raise warning 'pg_cron を有効にしてください（Database > Extensions）。有効にしてからこのファイルをもう一度実行すると、まとめた通知が10分ごとに送られます。';
   end if;
 end $$;
