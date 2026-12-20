@@ -73,15 +73,20 @@
         if (overlays.length) map.removeOverlays(overlays);
         if (annots.length) map.removeAnnotations(annots);
         overlays = lines.filter(l => l.coords.length > 1).map(l => new mapkit.PolylineOverlay(l.coords.map(p => C(p[0], p[1])), {
-          style: new mapkit.Style({ strokeColor: l.color, lineWidth: l.width || 4, strokeOpacity: l.opacity ?? 1, lineCap: "round", lineJoin: "round" })
+          style: new mapkit.Style({ strokeColor: l.color, lineWidth: l.width || 4, strokeOpacity: l.opacity ?? 1, lineCap: "round", lineJoin: "round", ...(l.dash ? { lineDash: l.dash.map(x => x * (l.width || 2) * 2) } : {}) })
         }));
         annots = dots.map(d => new mapkit.Annotation(C(d.coord[0], d.coord[1]), () => {
           const e = document.createElement("div");
+          if (d.text != null) {
+            e.textContent = d.text;
+            e.style.cssText = `font:700 11px/1 -apple-system,'Hiragino Sans',sans-serif;color:${d.textColor};text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap`;
+            return e;
+          }
           const s = d.size || 12;
           e.style.cssText = `width:${s}px;height:${s}px;border-radius:50%;background:${d.fill || d.color};border:${d.ring || 2}px solid ${d.stroke || "#fff"};opacity:${d.opacity ?? 1};box-sizing:border-box`;
           if (d.label) e.title = d.label;
           return e;
-        }, { anchorOffset: new DOMPoint(0, 0), enabled: false, calloutEnabled: false }));
+        }, { anchorOffset: new DOMPoint(0, d.text != null ? (d.below ? 20 : 6) : (d.size || 12) / 2), enabled: false, calloutEnabled: false }));
         if (overlays.length) map.addOverlays(overlays);
         if (annots.length) map.addAnnotations(annots);
       },
@@ -99,5 +104,56 @@
     return api;
   }
 
-  window.AppleMap = { available: () => !!cfg.mapkitToken, load, create };
+
+  // A small stand-in for the parts of the MapLibre API the dashboard's smaller maps use
+  // (geojson sources, line / circle / symbol layers, setPaintProperty, jumpTo), drawn with MapKit.
+  function compat(el, opts = {}) {
+    const srcs = {}, layers = [], subs = {};
+    let am = null;
+    const m = {
+      _ready: false, _apple: true,
+      once(ev, f) { (subs[ev] = subs[ev] || []).push(f); },
+      fire(ev) { (subs[ev] || []).splice(0).forEach(f => f()); },
+      getSource(id) { return srcs[id] && { setData: d => { srcs[id] = d; render(); } }; },
+      addSource(id, s) { srcs[id] = s.data; },
+      getLayer(id) { return layers.find(l => l.id === id); },
+      addLayer(l) { layers.push(JSON.parse(JSON.stringify(l))); render(); },
+      setPaintProperty(id, k, v) { const l = m.getLayer(id); if (l) { (l.paint = l.paint || {})[k] = v; render(); } },
+      resize() {},
+      jumpTo({ center, zoom }) { if (am) am.map.region = new mapkit.CoordinateRegion(C(center[0], center[1]), new mapkit.CoordinateSpan(0.01, 0.012)); },
+      fit(coords) { am?.fit(coords, false); }
+    };
+    const ev = (x, p) => {
+      if (!Array.isArray(x)) return x;
+      if (x[0] === "get") return p[x[1]];
+      if (x[0] === "==") return ev(x[1], p) === ev(x[2], p);
+      if (x[0] === "case") { for (let i = 1; i < x.length - 1; i += 2) if (ev(x[i], p)) return ev(x[i + 1], p); return ev(x[x.length - 1], p); }
+      return x;
+    };
+    function render() {
+      if (!am) return;
+      const lines = [], dots = [];
+      for (const l of layers) {
+        const fs = srcs[l.source || l.id]?.features || [], pt = l.paint || {}, lay = l.layout || {};
+        const pass = f => !l.filter || ev(l.filter, f.properties || {});
+        for (const f of fs.filter(pass)) {
+          const p = f.properties || {}, g = f.geometry; if (!g) continue;
+          if (l.type === "line") {
+            const parts = g.type === "MultiLineString" ? g.coordinates : g.type === "LineString" ? [g.coordinates] : [];
+            parts.forEach(c => lines.push({ coords: c, color: ev(pt["line-color"], p), width: ev(pt["line-width"], p) || 3, opacity: ev(pt["line-opacity"], p) ?? 1, dash: pt["line-dasharray"] }));
+          } else if (l.type === "circle" && g.type === "Point") {
+            const r = ev(pt["circle-radius"], p) || 5;
+            dots.push({ coord: g.coordinates, fill: ev(pt["circle-color"], p), stroke: ev(pt["circle-stroke-color"], p) || "transparent", ring: ev(pt["circle-stroke-width"], p) || 0, size: 2 * r, opacity: ev(pt["circle-opacity"], p) ?? 1 });
+          } else if (l.type === "symbol" && g.type === "Point") {
+            dots.push({ coord: g.coordinates, text: String(ev(lay["text-field"], p) ?? ""), textColor: ev(pt["text-color"], p) || "#fff", below: !!lay["text-offset"] });
+          }
+        }
+      }
+      am.draw({ lines, dots });
+    }
+    create(el, { center: opts.center, dark: true }).then(a => { am = a; m._ready = true; render(); m.fire("kfready"); });
+    return m;
+  }
+
+  window.AppleMap = { available: () => !!cfg.mapkitToken, load, create, compat };
 })();
