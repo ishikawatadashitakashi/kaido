@@ -13,8 +13,10 @@
       if (!cfg.mapkitToken) return reject(new Error("no token"));
       window.__kfMapkitReady = () => {
         try {
+          // A token made for another domain is refused by Apple: fall back to OpenFreeMap instead of a blank map.
+          mapkit.addEventListener("error", e => reject(new Error("mapkit " + (e.status || "error"))));
+          mapkit.addEventListener("configuration-change", e => { if (e.status === "Initialized" || e.status === "Refreshed") resolve(window.mapkit); });
           mapkit.init({ authorizationCallback: done => done(cfg.mapkitToken), language: "ja" });
-          resolve(window.mapkit);
         } catch (e) { reject(e); }
       };
       const s = document.createElement("script");

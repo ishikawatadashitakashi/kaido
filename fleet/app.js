@@ -7,6 +7,8 @@ const sb = demo ? window.KF_DEMO_CLIENT : live ? window.supabase.createClient(cf
 const D = { depot: [139.7454, 35.6012] }; // fallback map centre (Shinagawa) until the office depot loads
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Phone tables stack into label/value rows: each cell gets its column heading as data-l.
+const labelCells = t => { const h = [...t.tHead.rows[0].cells].map(c => c.textContent.trim()); for (const r of t.tBodies[0].rows) [...r.cells].forEach((c, i) => { if (!c.dataset.l && h[i]) c.dataset.l = h[i]; }); };
 // Every time and day is shown in Japan time, wherever the manager's computer is.
 const TZ = "Asia/Tokyo", JST = 9 * 36e5;
 const jstHour = (d = new Date()) => ((d.getTime() + JST) / 36e5) % 24;
@@ -598,18 +600,18 @@ function kmChart(rows) {
   const days = [...new Set(rows.map(r => r.day))].sort(), vansIn = [...new Map(rows.map(r => [r.vehicle_id, r])).values()].sort(byVan);
   if (!days.length) { $("kmchart").innerHTML = `<p class="empty">運行記録がまだありません。</p>`; return; }
   const tot = days.map(d => rows.filter(r => r.day === d).reduce((s, r) => s + +r.km, 0)), max = Math.max(...tot) || 1;
-  const W = 1000, H = 220, L = 8, R = 60, B = 22, T = 10, bw = (W - L - R) / days.length;
+  const W = Math.max(320, Math.round($("kmchart").clientWidth) || 1000), H = 220, L = 8, R = 56, B = 22, T = 10, bw = (W - L - R) / days.length;
   let g = "";
   for (const f of [1 / 3, 2 / 3, 1]) { const y = H - B - f * (H - B - T); g += `<line x1="${L}" x2="${W - R + 6}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/><text x="${W - 2}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="gl">${Math.round(max * f)} km</text>`; }
   days.forEach((d, i) => {
     // One bar per day in one ink; today (still running) is the one highlight. The split by van is in the tooltip.
     const part = d === localDay(), h = (tot[i] / max) * (H - B - T), y = H - B - h;
     const by = rows.filter(r => r.day === d && +r.km > 0).sort((a, b) => b.km - a.km).map(r => `${r.vehicle} ${(+r.km).toFixed(1)} km`).join("\n");
-    g += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" class="${part ? "bar now" : "bar"}"><title>${md(d)} 合計 ${tot[i].toFixed(1)} km${part ? "（途中）" : ""}\n${esc(by)}</title></rect>`;
+    g += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" class="${part ? "kb now" : "kb"}"><title>${md(d)} 合計 ${tot[i].toFixed(1)} km${part ? "（途中）" : ""}\n${esc(by)}</title></rect>`;
     if (part) g += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="gl">途中</text>`;
     if (i % 7 === 0 || i === days.length - 1) g += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${new Date(d + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric" })}</text>`;
   });
-  $("kmchart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="日ごとの走行距離">${g}</svg>`;
+  $("kmchart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="日ごとの走行距離">${g}</svg>`;
 }
 async function loadInsights() {
   const T = localDay(), F = addDays(T, -30);
@@ -620,8 +622,8 @@ async function loadInsights() {
   $("routesugg").hidden = !!sv.jobs; $("spotsbox").hidden = !!sv.jobs;
   if (sv.jobs) {
     $("skpis").innerHTML = kp("作業", sv.jobs, "件", Object.entries(sv.by_kind || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} ${n}`).join("・"))
-      + kp("時間内到着率", sv.on_time_pct, "%", "約束の訪問時間帯内に到着した割合")
-      + kp("初回完了率", sv.ftf_pct, "%", "再訪問なしで完了した修理の割合")
+      + kp("時間内到着率", sv.on_time_pct, "%", `訪問 ${sv.jobs}件のうち`)
+      + kp("初回完了率", sv.ftf_pct, "%", (sv.by_kind || {})["修理"] ? `修理 ${sv.by_kind["修理"]}件のうち` : "修理のうち")
       + kp("緊急時の到着時間", sv.em_median_min, "分", `中央値・2時間以内 ${sv.em_within_2h_pct ?? "—"}%（${sv.emergencies}件）`);
     // By person: technicians move between vans, and the company manages people, not vans.
     const bp = (sv.by_person || []).slice().sort((a, b) => b.jobs - a.jobs), mxh = Math.max(...bp.map(v => +v.site_h + +v.drive_h), 1);
@@ -631,6 +633,7 @@ async function loadInsights() {
       <td class="num${v.ftf_pct != null && v.ftf_pct < 80 ? " wa" : ""}">${v.ftf_pct ?? "—"}<small>${v.ftf_pct != null ? "%" : ""}</small></td>
       <td class="num${v.on_time_pct < 90 ? " wa" : ""}">${v.on_time_pct}<small>%</small></td>
       <td class="num${v.speeding > 0 ? " wa" : ""}">${v.speeding}<small>回</small></td></tr>`).join("");
+    labelCells($("svtable"));
     $("repeat").innerHTML = (sv.repeat_sites || []).map(r => `<a class="spot" href="#sites" data-site="${esc(r.location_id)}"><b>${esc(r.site)}</b><span>修理 ${r.repairs}回</span></a>`).join("") || `<p class="empty">故障を繰り返している現場はありません。</p>`;
   }
   const st = st0.filter(v => v.days > 0).sort(byVan), max = Math.max(...st.map(v => +v.km_per_stop || 0), 0.01);
@@ -650,7 +653,8 @@ async function loadInsights() {
       { type: "circle", paint: { "circle-radius": ["get", "r"], "circle-color": dark ? "#F0924A" : "#E07A2C", "circle-opacity": 0.55, "circle-stroke-color": dark ? "#F0924A" : "#E07A2C", "circle-stroke-width": 1 } });
     fitTo(smap, sp.map(s => [s.lon, s.lat]));
   });
-  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${v.drive_h}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h ?? "—"}</td><td class="num">${v.dwell_min}<small> 分</small></td><td><span class="kps"><i style="width:${Math.round(110 * v.km_per_stop / max)}px;background:${esc(v.ink)}"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
+  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h != null ? (+v.stops_per_h).toFixed(2) : "—"}</td><td class="num">${(+v.dwell_min).toFixed(1)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
+  labelCells($("itable"));
 }
 $("repeat").addEventListener("click", e => { const a = e.target.closest("[data-site]"); if (a) siteSel = a.dataset.site; });
 $("sugg").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) showPlan(+b.dataset.i); });
@@ -759,7 +763,7 @@ async function showJob(id) {
         ${j.arrived_at ? t("到着", `${hm(j.arrived_at)}${j.kind === "emergency" ? `（受付から${dur(mins(j.created_at, j.arrived_at))}）` : ""}${j.finished_at ? `　完了 ${hm(j.finished_at)}・作業 ${dur(mins(j.arrived_at, j.finished_at))}` : ""}`) : ""}
         ${j.result_note ? t("報告", esc(j.result_note)) : ""}${j.parts ? t("部品", esc(j.parts)) : ""}
         ${j.access_note ? t("現場メモ", esc(j.access_note)) : ""}</dl>
-      ${canAssign ? `<h3 class="railh">近い車両　<small class="mut">現在地・作業の終了予定・移動時間から算出</small></h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
+      ${canAssign ? `<h3 class="railh">近い車両</h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
   };
   render(); jobMap(j);
   if (!canAssign) return;
@@ -767,13 +771,14 @@ async function showJob(id) {
   if (jsel !== id) return;
   // A plain table, person first: who, what they are doing now, how long until they could be there, what is left today.
   // Sorted by arrival, so the first row is the quickest; no badge needed to say so.
-  $("near").innerHTML = near.length ? `<table class="neart"><thead><tr><th>担当者</th><th>現在の状況</th><th class="num">到着まで</th><th class="num">本日残り</th><th></th></tr></thead><tbody>${near.slice(0, 5).map((n, i) => `<tr>
+  $("near").innerHTML = near.length ? `<table class="neart stack"><thead><tr><th>担当者</th><th>現在の状況</th><th class="num">到着まで</th><th class="num">本日残り</th><th></th></tr></thead><tbody>${near.slice(0, 5).map((n, i) => `<tr>
       <td><b>${esc(n.driver || "—")}</b><small><span class="van" style="background:${esc(n.ink)}"></span>${esc(n.vehicle)}</small></td>
       <td>${n.state === "作業中" ? `作業中（${hm(n.free_at)}終了予定）<small>${esc(n.busy_site)}</small>` : n.state === "営業所" ? "営業所で待機" : "移動中"}</td>
       <td class="num"><b>${n.eta_min}分</b><small>${n.km} km</small></td>
       <td class="num">${n.left_today ? `${n.left_today}件<small>${n.next_at ? `次 ${hm(n.next_at)}` : ""}</small>` : `<span class="mut">なし</span>`}</td>
       <td class="act">${j.vehicle_id === n.vehicle_id ? `<span class="mut">担当中</span>` : `<button class="btn${i === 0 ? "" : " ghost"} sm" data-a="${esc(n.vehicle_id)}">手配する</button>`}</td></tr>`).join("")}</tbody></table>`
     : `<p class="mut">本日稼働中の車両はありません。</p>`;
+  if (near.length) labelCells($("near").querySelector("table"));
   jobMap(j);
 }
 $("gantt").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) showJob(b.dataset.j); });
@@ -822,6 +827,7 @@ $("jform").addEventListener("submit", async e => {
 });
 
 // ---------- customers (顧客) ----------
+let shown = 50;
 async function loadSites() {
   siteList = await api.sites();
   const draw = () => {
@@ -830,11 +836,13 @@ async function loadSites() {
     const rows = siteList.filter(s => !q || [s.name, s.address, s.customer, s.kind].some(x => (x || "").includes(q)))
       .sort((a, b) => (b.repairs_90d >= 3) - (a.repairs_90d >= 3) || b.repairs_90d - a.repairs_90d || a.name.localeCompare(b.name, "ja"));
     $("scount").textContent = `${rows.length}件`;
-    $("stable").tBodies[0].innerHTML = rows.slice(0, 300).map(s => `<tr class="click${siteSel === s.id ? " sel" : ""}" data-s="${esc(s.id)}"><td data-l="現場"><b>${esc(s.name)}</b><small class="mut"> ${esc(s.address || "")}</small></td><td data-l="種類">${esc(s.kind || "")}</td><td class="num" data-l="訪問">${s.visits}</td><td data-l="前回">${s.last ? md(localDay(new Date(s.last))) : "—"}</td><td data-l="次回点検"${s.next && daysTo(localDay(new Date(s.next))) < 0 ? ' class="wa"' : ""}>${s.next ? md(localDay(new Date(s.next))) + (s.next_booked ? "・予約済" : daysTo(localDay(new Date(s.next))) < 0 ? "・期限切れ" : "") : "—"}</td><td class="num${s.repairs_90d >= 3 ? " wa" : ""}" data-l="修理">${s.repairs_90d}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">見つかりません。</p></td></tr>`;
+    $("smore").hidden = rows.length <= shown; $("smore").textContent = `さらに表示（残り${rows.length - shown}件）`;
+    $("stable").tBodies[0].innerHTML = rows.slice(0, shown).map(s => `<tr class="click${siteSel === s.id ? " sel" : ""}" data-s="${esc(s.id)}"><td data-l="現場"><b>${esc(s.name)}</b><small class="mut"> ${esc(s.address || "")}</small></td><td data-l="種類">${esc(s.kind || "")}</td><td class="num" data-l="訪問">${s.visits}</td><td data-l="前回">${s.last ? md(localDay(new Date(s.last))) : "—"}</td><td data-l="次回点検"${s.next && daysTo(localDay(new Date(s.next))) < 0 ? ' class="wa"' : ""}>${s.next ? md(localDay(new Date(s.next))) + (s.next_booked ? "・予約済" : daysTo(localDay(new Date(s.next))) < 0 ? "・期限切れ" : "") : "—"}</td><td class="num${s.repairs_90d >= 3 ? " wa" : ""}" data-l="修理">${s.repairs_90d}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">見つかりません。</p></td></tr>`;
   };
-  $("sq").oninput = draw; draw();
+  $("smore").onclick = () => { shown += 50; draw(); };
+  $("sq").oninput = () => { shown = 50; draw(); }; draw();
   const heavy = siteList.filter(s => s.repairs_90d >= 3).length;
-  $("sfinding").innerHTML = `${siteList.length}か所の現場。${heavy ? `<b>90日で修理3回以上: ${heavy}か所</b>　入れ替え提案の候補です。` : ""}`;
+  $("sfinding").innerHTML = `${siteList.length}か所の現場。${heavy ? `<b>90日で修理3回以上: ${heavy}か所</b>` : ""}`;
   if (siteSel) showSite(siteSel);
 }
 async function showSite(id) {

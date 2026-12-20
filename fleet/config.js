@@ -2,6 +2,6 @@
 window.KAIDO_FLEET = {
   supabaseUrl: "https://goggbxvnwlqbvtruhlho.supabase.co",
   supabaseAnonKey: "sb_publishable_jT0JRtPABG5OOEwd8_YInw_aBYNyHvT",
-  // Apple Maps (MapKit JS), restricted by Apple to taikiish.github.io. Empty = OpenFreeMap.
-  mapkitToken: "eyJraWQiOiJTNTJBMlRQU1A4IiwidHlwIjoiSldUIiwiYWxnIjoiRVMyNTYifQ.eyJpc3MiOiI4NDZKS1E4SFo1IiwiaWF0IjoxNzk3Nzc3Nzc5LCJvcmlnaW4iOiJ0YWlraWlzaC5naXRodWIuaW8iLCJzY29wZSI6Im1hcGtpdF9qcyJ9.grzXCHwaQs1-zWu17Mg-BpjF20JcGgM7dI14zvx1LtkChxZTlf0hpLTYrwn0B0ciWtU13ACKoqTRsR4-qeI0jA"
+  // Apple Maps (MapKit JS), restricted by Apple to ishikawatadashitakashi.github.io. Empty = OpenFreeMap.
+  mapkitToken: "eyJraWQiOiJRN0JTSzg3NTNHIiwidHlwIjoiSldUIiwiYWxnIjoiRVMyNTYifQ.eyJpc3MiOiI4NDZKS1E4SFo1IiwiaWF0IjoxNzk3NzgwMDYzLCJvcmlnaW4iOiJpc2hpa2F3YXRhZGFzaGl0YWthc2hpLmdpdGh1Yi5pbyIsInNjb3BlIjoibWFwa2l0X2pzIn0.JzPOcV_FQdElwBX_WQJTYUnK3mFo_os24UYMbPZc09otQaOhbPIO9UWLQmrSIP4IHvGAE7t3xu9vY9Jyd42n4w"
 };
