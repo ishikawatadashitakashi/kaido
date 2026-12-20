@@ -52,7 +52,8 @@ const api0 = {
   async me() {
     if (!live) return { name: D.me, office: D.office, invite: D.invite };
     const { data: { user } } = await sb.auth.getUser();
-    const { data: m } = await sb.from("members").select("display_name, role, company_id, offices(name)").eq("user_id", user.id).single();
+    const { data: m } = await sb.from("members").select("display_name, role, company_id, offices(name)").eq("user_id", user.id).maybeSingle();
+    if (!m) return null;   // signed in, but not in any company yet (see start)
     const { data: c } = await sb.from("companies").select("invite_code").single();
     return { name: m.display_name, office: m.offices?.name || "", invite: c?.invite_code, role: m.role };
   },
@@ -71,10 +72,6 @@ const api0 = {
   async spots(from, to) { const { data } = await sb.rpc("park_spots", { p_from: from, p_to: to }); return data || []; },
   async plans(from, to) { const { data } = await sb.rpc("route_plans_list", { p_from: from, p_to: to }); return data || []; },
   async plan(v, d) { const { data } = await sb.rpc("route_plan_detail", { p_vehicle: v, p_day: d }); return data; },
-  async records(from, to) {
-    if (!live) return D.checks.filter(c => { const d = localDay(new Date(c.checked_at)); return d >= from && d <= to; });
-    const { data } = await sb.rpc("check_records", { p_from: from, p_to: to }); return data || [];
-  },
   async compliance() { const { data } = await sb.rpc("compliance_due"); return data || []; },
   async pending(from, to) { const { data, error } = await sb.rpc("pending_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method }); if (error) throw error; return data; },
@@ -460,6 +457,12 @@ function renderRecords() {
 }
 $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
+// A signed-in person with nothing to manage here: say why, offer to sign out. Never a half-loaded dashboard.
+function noCompany(msg) {
+  $("login").open && $("login").close();
+  document.querySelector("main").innerHTML = `<section class="view"><div class="card" style="max-width:560px;margin:48px auto;padding:24px"><h2>Kaidō Fleet</h2><p>${esc(msg)}</p><p><button class="btn ghost" id="nocout">ログアウト</button></p></div></section>`;
+  $("nocout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+}
 // One CSV for any list of records: the month on screen, or the whole year kept by law (下の「1年分」).
 function saveRecordsCsv(list, name) {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
@@ -1091,7 +1094,15 @@ function tick() { $("clock").textContent = new Date().toLocaleString("ja-JP", { 
 $("copyinv").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("invite").textContent); $("copyinv").textContent = "コピーしました"; } catch {} });
 
 async function start() {
-  const me = await api.me();
+  let me = await api.me();
+  // New sign-up whose mail had to be confirmed first: the company is made at the first sign-in after that.
+  const pend = JSON.parse(localStorage.getItem("kf.newCompany") || "null");
+  if (!me && pend && !demo) {
+    const { error } = await sb.rpc("create_company", { company_name: pend.co, admin_name: pend.name });
+    if (!error) { localStorage.removeItem("kf.newCompany"); me = await api.me(); }
+  }
+  if (!me) return noCompany("このアカウントはまだ会社に登録されていません。会社の管理者から届いた招待コードをiPhoneのアプリで入れるか、ログイン画面で「新しく会社を登録」を選んでください。");
+  if (me.role === "driver") return noCompany("この画面は管理者用です。ドライバーの方は、iPhoneの「Kaidō Fleet」アプリをお使いください。");
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   // Records are kept a year: the last 13 months, labelled in Japanese
   $("month").innerHTML = [...Array(13)].map((_, i) => { const [y, m] = localDay().split("-").map(Number), k = y * 12 + (m - 1) - i, Y = Math.floor(k / 12), M = k % 12 + 1; return `<option value="${Y}-${String(M).padStart(2, "0")}">${Y}年${M}月</option>`; }).join("");
@@ -1140,11 +1151,19 @@ else {
     e.preventDefault();
     const email = $("lemail").value, password = $("lpass").value;
     if ($("lnew").checked) {
-      const { error } = await sb.auth.signUp({ email, password });
+      if (!$("lco").value.trim() || !$("lname").value.trim()) { $("lerr").textContent = "会社名とお名前を入れてください。"; return; }
+      if (password.length < 8) { $("lerr").textContent = "パスワードは8文字以上にしてください。"; return; }
+      const { data: su, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
       if (error) { $("lerr").textContent = error.message; return; }
+      if (!su.session) {
+        // Mail confirmation is on: remember the company and make it at the first sign-in after confirming.
+        localStorage.setItem("kf.newCompany", JSON.stringify({ co: $("lco").value.trim(), name: $("lname").value.trim() }));
+        $("lerr").textContent = "確認のメールを送りました。メールのリンクを開いてから、ここでログインしてください。会社はそのときに作られます。";
+        return;
+      }
     }
     const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) { $("lerr").textContent = error.message; return; }
+    if (error) { $("lerr").textContent = /confirm/i.test(error.message) ? "メールアドレスの確認がまだです。届いたメールのリンクを開いてください。" : /invalid/i.test(error.message) ? "メールアドレスかパスワードが違います。" : error.message; return; }
     if ($("lnew").checked) {
       const { error: e2 } = await sb.rpc("create_company", { company_name: $("lco").value.trim(), admin_name: $("lname").value.trim() });
       if (e2) { $("lerr").textContent = e2.message; return; }
