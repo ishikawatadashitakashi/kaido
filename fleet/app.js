@@ -28,17 +28,25 @@ const daysTo = s => Math.round((new Date(s + "T00:00:00+09:00") - new Date(local
 // ---------- data ----------
 // The API returns at most its "Max rows" per call (1000 by default), and a 50-van month is ~2,200 checks.
 // So the 記録簿 is read in pages until the server's own count is reached; a shortfall is reported, never hidden.
+// A check that arrives mid-read (an offline phone catching up) can shift the pages, so rows are kept once by id
+// and the month is read again once if it still comes up short.
 async function readBook(sb, month) {
   if (window.KF_DEMO_CLIENT) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return Object.assign(data || [], { total: (data || []).length }); }
-  const all = []; let total = null;
-  for (let from = 0; from < 100000; ) {
-    const { data, error, count } = await sb.rpc("record_book", { p_month: month + "-01" }, { count: "exact" }).order("checked_at").order("id").range(from, from + 999);
-    if (error) throw error;
-    if (total === null) total = count ?? null;
-    all.push(...(data || [])); from += (data || []).length;
-    if (!data || !data.length || (total !== null && all.length >= total)) break;
-  }
-  return Object.assign(all, { total: total ?? all.length });
+  const once = async () => {
+    const seen = new Map(); let total = null;
+    for (let from = 0; from < 100000; ) {
+      const { data, error, count } = await sb.rpc("record_book", { p_month: month + "-01" }, from === 0 ? { count: "exact" } : undefined).order("checked_at").order("id").range(from, from + 999);
+      if (error) throw error;
+      if (from === 0) total = count ?? null;
+      for (const r of data || []) seen.set(r.id, r);
+      from += (data || []).length;
+      if (!data || !data.length || (total !== null && from >= total)) break;
+    }
+    const all = [...seen.values()].sort((a, b) => a.checked_at < b.checked_at ? -1 : a.checked_at > b.checked_at ? 1 : a.id < b.id ? -1 : 1);
+    return Object.assign(all, { total: total ?? all.length });
+  };
+  const r = await once();
+  return r.length < r.total ? once() : r;
 }
 const api0 = {
   async me() {
