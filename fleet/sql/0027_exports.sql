@@ -9,7 +9,8 @@ create table if not exists record_exports (
   company_id  uuid not null references companies(id) on delete cascade,
   period_from date not null,
   period_to   date not null,
-  rows        int  not null check (rows >= 0),
+  rows        int  not null check (rows >= 0),   -- rows in the file, as the browser saved it
+  server_rows int  not null check (server_rows >= 0),   -- checks in the period, counted here when it was logged
   by_user     uuid not null,
   by_name     text,
   created_at  timestamptz not null default now(),
@@ -30,9 +31,12 @@ begin
   -- A period cannot end in the future (Japan time).
   if p_to > (now() at time zone 'Asia/Tokyo')::date then p_to := (now() at time zone 'Asia/Tokyo')::date; end if;
   if p_to < p_from then raise exception '期間が正しくありません'; end if;
-  insert into record_exports (company_id, period_from, period_to, rows, by_user, by_name)
-  values (c, p_from, p_to, greatest(coalesce(p_rows, 0), 0), auth.uid(),
-          (select display_name from members where user_id = auth.uid()));
+  insert into record_exports (company_id, period_from, period_to, rows, server_rows, by_user, by_name)
+  values (c, p_from, p_to, greatest(coalesce(p_rows, 0), 0),
+          (select count(*) from checks k where k.company_id = c
+             and k.checked_at >= (p_from::timestamp at time zone 'Asia/Tokyo')
+             and k.checked_at <  ((p_to + 1)::timestamp at time zone 'Asia/Tokyo')),
+          auth.uid(), (select display_name from members where user_id = auth.uid()));
 end $$;
 revoke all on function log_export(date, date, int) from public, anon;
 grant execute on function log_export(date, date, int) to authenticated;
@@ -44,10 +48,18 @@ language sql stable security definer set search_path = public as $$
     'covered_to', (select max(period_to) from record_exports where company_id = my_company()),
     -- Last week = the Monday to Sunday before this week, in Japan time.
     'last_week_from', w.mon - 7, 'last_week_to', w.mon - 1,
-    'last_week_done', exists(select 1 from record_exports where company_id = my_company()
-                             and period_from <= w.mon - 7 and period_to >= w.mon - 1),
+    -- Done = a saved copy covers last week, the file had every check the server counted,
+    -- and no check for last week arrived after that copy (a phone that was offline catches up later).
+    'last_week_saved', exists(select 1 from record_exports e where e.company_id = my_company()
+                             and e.period_from <= w.mon - 7 and e.period_to >= w.mon - 1),
+    'last_week_done', exists(select 1 from record_exports e where e.company_id = my_company()
+                             and e.period_from <= w.mon - 7 and e.period_to >= w.mon - 1 and e.rows >= e.server_rows
+                             and not exists(select 1 from checks k where k.company_id = e.company_id
+                                 and k.checked_at >= ((w.mon - 7)::timestamp at time zone 'Asia/Tokyo')
+                                 and k.checked_at <  (w.mon::timestamp at time zone 'Asia/Tokyo')
+                                 and k.created_at > e.created_at)),
     'recent', coalesce((select jsonb_agg(x order by x.created_at desc) from (
-        select period_from, period_to, rows, by_name, created_at from record_exports
+        select period_from, period_to, rows, server_rows, by_name, created_at from record_exports
         where company_id = my_company() order by created_at desc limit 5) x), '[]'::jsonb)) end
   from (select date_trunc('week', now() at time zone 'Asia/Tokyo')::date as mon) w
 $$;

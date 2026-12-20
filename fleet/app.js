@@ -297,7 +297,7 @@ function dueList() {
   return vans.flatMap(v => kinds.filter(k => v[k[0]] && daysTo(v[k[0]]) <= 30).map(k => ({ v, label: k[1], en: k[2], date: v[k[0]], n: daysTo(v[k[0]]) })))
     .concat(comp.filter(c => !c.due || daysTo(c.due) <= 30).map(c => ({ v: { name: c.name, ink: "var(--muted)" }, label: c.note, date: c.due, n: c.due ? daysTo(c.due) : 0, href: c.kind === "届出" || c.kind === "免許" ? "#team" : c.kind === "検知器" ? "#settings" : "#vehicles" })))
     // 記録簿の控え: last week (Mon-Sun) not saved yet. A company habit, shown until someone saves it.
-    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
+    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: exp.v.last_week_saved ? "先週分に後から届いた記録があります" : `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
     .sort((a, b) => a.n - b.n);
 }
 const pos = iso => Math.max(0, Math.min(100, (jstHour(new Date(iso)) - 6) / 16 * 100));
@@ -512,7 +512,7 @@ $("csvyear").addEventListener("click", async () => {
 // 先週分: Monday to Sunday before this week (Japan time), as the company's own weekly copy.
 function lastWeek() { const t = localDay(), dow = (new Date(t + "T00:00:00Z").getUTCDay() + 6) % 7, mon = addDays(t, -dow); return [addDays(mon, -7), addDays(mon, -1)]; }
 let expCache = null;
-function demoExp() { const [f, t] = lastWeek(); return expCache ||= { covered_to: addDays(f, -1), last_week_from: f, last_week_to: t, last_week_done: false, recent: [{ period_from: addDays(f, -7), period_to: addDays(f, -1), rows: 118, by_name: "佐藤 一郎", created_at: addDays(f, 0) + "T00:30:00Z" }] }; }
+function demoExp() { const [f, t] = lastWeek(); return expCache ||= { covered_to: addDays(f, -1), last_week_from: f, last_week_to: t, last_week_saved: false, last_week_done: false, recent: [{ period_from: addDays(f, -7), period_to: addDays(f, -1), rows: 118, server_rows: 118, by_name: "佐藤 一郎", created_at: addDays(f, 0) + "T00:30:00Z" }] }; }
 const jstDate = iso => localDay(new Date(iso));
 async function logSaved(f, t, n) {
   try { await api.logExport(f, t, n); } catch { $("copied").textContent += "（保存の記録は残せませんでした）"; }
@@ -523,7 +523,8 @@ async function getExp() { if (exp && Date.now() - exp.at < 10 * 6e4) return exp.
 async function showLastExport() {
   try {
     const v = await getExp(), r = v?.recent?.[0];
-    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
+    const srv = r && r.server_rows != null && r.server_rows !== r.rows ? `（サーバー ${r.server_rows}件）` : "";
+    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件${srv}）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : v.last_week_saved ? `・<b>先週分に後から届いた記録があります。保存し直してください</b>` : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
   } catch { $("lastexp").textContent = ""; }
 }
 $("csvweek").addEventListener("click", async () => {
@@ -891,7 +892,7 @@ Object.assign(api0, {
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
   // 記録簿の控え (0027): who saved which period. The demo keeps it on the page only.
   async lastExport() { if (demo) return demoExp(); const { data, error } = await sb.rpc("last_export"); if (error) throw error; return data; },
-  async logExport(f, t, n) { if (demo) { demoExp().recent.unshift({ period_from: f, period_to: t, rows: n, by_name: "佐藤 一郎", created_at: new Date().toISOString() }); demoExp().last_week_done ||= f <= demoExp().last_week_from && t >= demoExp().last_week_to; return; }
+  async logExport(f, t, n) { if (demo) { demoExp().recent.unshift({ period_from: f, period_to: t, rows: n, by_name: "佐藤 一郎", created_at: new Date().toISOString() }); demoExp().recent[0].server_rows = n; if (f <= demoExp().last_week_from && t >= demoExp().last_week_to) demoExp().last_week_saved = demoExp().last_week_done = true; return; }
     const { error } = await sb.rpc("log_export", { p_from: f, p_to: t, p_rows: n }); if (error) throw error; },
   async pinState() { if (demo) return { state: "none" }; const { data } = await sb.rpc("my_pin_state"); return data || { state: "none" }; },
   async setPin(p, old) { const { data, error } = await sb.rpc("set_my_pin", { p_pin: p, p_old: old || null }); if (error) throw error; return data; },
