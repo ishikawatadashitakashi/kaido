@@ -175,9 +175,10 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <button class="btn">保存</button>
    <p class="rule" id="crule"></p>
   </form>
-   <div class="title sec"><div><h2>LINE WORKSに通知</h2><details class="tip"><summary aria-label="説明"></summary><p>「対応が必要」のお知らせ（アルコール検知、点検の未実施、速度超過など）を、LINE WORKSのトークルームにも送ります。LINE WORKSの管理画面で無料の「Incoming Webhook」アプリを追加し、通知を受けたいトークルームにそのボットを招待して、発行されたURLをここに貼り付けてください。</p></details></div></div>
+   <div class="title sec"><div><h2>LINE WORKSに通知</h2><details class="tip"><summary aria-label="説明"></summary><p>「対応が必要」のお知らせ（アルコール検知、点検の未実施、速度超過など）を、LINE WORKSのトークルームにも送ります。LINE WORKSの管理画面で無料の「Incoming Webhook」アプリを追加し、通知を受けたいトークルームにそのボットを招待して、発行されたURLをここに貼り付けてください。トークルームは管理者だけのものにしてください。</p></details></div></div>
   <form id="lwform" class="card form">
    <label>Webhook URL<input id="lwurl" type="url" placeholder="https://webhook.worksmobile.com/message/…" autocomplete="off" spellcheck="false"></label>
+   <label class="chk"><input type="checkbox" id="lwnames"> 名前と測定値も送る（管理者だけのトークルームのときだけ）</label>
    <div class="row"><button class="btn">保存</button><button class="btn ghost" type="button" id="lwtest">テスト送信</button><button class="btn ghost" type="button" id="lwoff">止める</button></div>
    <p class="rule" id="lwrule"></p>
   </form>
@@ -372,6 +373,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

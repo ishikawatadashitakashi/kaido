@@ -2,6 +2,8 @@
 -- 対応が必要 alert can also go to one of the company's talk rooms, through LINE WORKS' free
 -- 「Incoming Webhook」 app (admin adds the app, invites its bot to the room, issues a URL). No account
 -- on our side and no cost. The URL works like a password, so only its last 4 characters are ever shown.
+-- URL format per LINE WORKS' Incoming Webhook guide: https://webhook.worksmobile.com/message/{issued id}
+-- (check once with a real URL: the official developer page needs JavaScript and was not read directly).
 -- Needs pg_net (already on for push). Safe to run more than once.
 
 create table if not exists company_hooks (
@@ -10,48 +12,71 @@ create table if not exists company_hooks (
   updated_at timestamptz not null default now(),
   last_status int, last_at timestamptz
 );
+alter table company_hooks add column if not exists include_names boolean not null default false;
+alter table company_hooks add column if not exists last_request bigint;
+alter table company_hooks add column if not exists window_start timestamptz;
+alter table company_hooks add column if not exists window_n int not null default 0;
+alter table company_hooks add column if not exists held int not null default 0;
+
+-- The dashboard's address, in one place (it changes when the site moves to its own domain).
+create or replace function fleet_url() returns text language sql immutable as $$
+  select 'https://ishikawatadashitakashi.github.io/kaido/fleet/'::text;
+$$;
 alter table company_hooks enable row level security;   -- no policies: only the functions below touch it
 revoke all on company_hooks from anon, authenticated;
 
 -- Shown in 設定: whether it is on, and the URL's last 4 characters.
 create or replace function lineworks_hook() returns jsonb
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
+  -- last: the HTTP status of the most recent post (pg_net keeps responses for a while), so a broken URL shows.
   select case when not is_manager() then null else coalesce(
-    (select jsonb_build_object('on', lineworks_url is not null, 'tail', right(lineworks_url, 4)) from company_hooks where company_id = my_company()),
+    (select jsonb_build_object('on', h.lineworks_url is not null, 'tail', right(h.lineworks_url, 4), 'names', h.include_names,
+                               'last', (select r.status_code from net._http_response r where r.id = h.last_request),
+                               'last_err', (select r.error_msg from net._http_response r where r.id = h.last_request),
+                               'last_at', h.last_at)
+       from company_hooks h where h.company_id = my_company()),
     '{"on": false}') end;
 $$;
 revoke all on function lineworks_hook() from public, anon;
 grant execute on function lineworks_hook() to authenticated;
 
 -- Empty or null turns it off.
-create or replace function set_lineworks_hook(p_url text) returns jsonb
+drop function if exists set_lineworks_hook(text);
+-- p_url null keeps the URL (to change only the names setting); '' turns it off.
+create or replace function set_lineworks_hook(p_url text, p_names boolean default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
   if not is_manager() then raise exception '管理者のみ設定できます'; end if;
+  if p_url is null then
+    update company_hooks set include_names = coalesce(p_names, include_names), updated_at = now() where company_id = my_company();
+    return lineworks_hook();
+  end if;
   p_url := nullif(trim(p_url), '');
   if p_url is not null and p_url !~ '^https://webhook\.worksmobile\.com/message/[A-Za-z0-9_-]{8,200}$' then
     raise exception 'LINE WORKSの「Incoming Webhook」で発行したURL（https://webhook.worksmobile.com/message/…）を貼り付けてください';
   end if;
-  insert into company_hooks (company_id, lineworks_url) values (my_company(), p_url)
-  on conflict (company_id) do update set lineworks_url = excluded.lineworks_url, updated_at = now();
+  insert into company_hooks (company_id, lineworks_url, include_names) values (my_company(), p_url, coalesce(p_names, false))
+  on conflict (company_id) do update set lineworks_url = excluded.lineworks_url,
+    include_names = coalesce(p_names, company_hooks.include_names), updated_at = now();
   return lineworks_hook();
 end $$;
-revoke all on function set_lineworks_hook(text) from public, anon;
-grant execute on function set_lineworks_hook(text) to authenticated;
+revoke all on function set_lineworks_hook(text, boolean) from public, anon;
+grant execute on function set_lineworks_hook(text, boolean) to authenticated;
 
 -- Internal: one message to the company's room (title, text, a button to the dashboard).
 create or replace function lineworks_send(p_company uuid, p_title text, p_text text) returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare u text;
+declare u text; rid bigint;
 begin
   select lineworks_url into u from company_hooks where company_id = p_company;
   if u is null then return; end if;
-  perform net.http_post(
+  rid := net.http_post(
     url := u,
     body := jsonb_build_object('title', left(p_title, 100), 'body', jsonb_build_object('text', left(coalesce(p_text, ''), 1000)),
-                               'button', jsonb_build_object('label', 'ダッシュボードを開く', 'url', 'https://ishikawatadashitakashi.github.io/kaido/fleet/')),
+                               'button', jsonb_build_object('label', 'ダッシュボードを開く', 'url', fleet_url())),
     headers := '{"Content-Type": "application/json"}'::jsonb,
     timeout_milliseconds := 5000);
+  update company_hooks set last_request = rid, last_at = now() where company_id = p_company;
 end $$;
 revoke all on function lineworks_send(uuid, text, text) from public, anon, authenticated;
 
@@ -68,13 +93,48 @@ end $$;
 revoke all on function lineworks_test() from public, anon;
 grant execute on function lineworks_test() to authenticated;
 
--- Each new alert. Runs after the wording trigger, so the title is the one managers see. Never blocks the insert.
+-- Each new alert. Runs after the wording trigger. Never blocks the insert.
+-- * Sample loads and bulk seeding (fleet.seeding) never post.
+-- * At most 10 posts per company per 10 minutes; the rest are counted and the next post after the window
+--   says how many were held back, so a burst never floods the room or hits LINE WORKS' limits.
+-- * Room members may not all be managers, so by default the post names only the van and what happened,
+--   not the person or the reading. 設定 can turn names on.
 create or replace function alerts_lineworks() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare h company_hooks; van text; t text; b text;
 begin
-  if new.kind = 'due_date' then return new; end if;   -- 期限 reminders stay on the dashboard; the room is for things to act on now
+  if new.kind = 'due_date' or current_setting('fleet.seeding', true) = 'on' then return new; end if;
   begin
-    perform lineworks_send(new.company_id, new.title, coalesce(new.body, ''));
+    select * into h from company_hooks where company_id = new.company_id for update;
+    if h.lineworks_url is null then return new; end if;
+    if h.window_start is null or h.window_start < now() - interval '10 minutes' then
+      if h.held > 0 then
+        perform lineworks_send(new.company_id, 'Kaidō Fleet', format('直前の10分間に、ほか%s件のお知らせがありました。ダッシュボードで確認してください。', h.held));
+      end if;
+      update company_hooks set window_start = now(), window_n = 1, held = 0 where company_id = new.company_id;
+    elsif h.window_n >= 10 then
+      update company_hooks set held = held + 1 where company_id = new.company_id;
+      return new;
+    else
+      update company_hooks set window_n = window_n + 1 where company_id = new.company_id;
+    end if;
+    if h.include_names then
+      t := new.title; b := coalesce(new.body, '');
+    else
+      select name into van from vehicles where id = new.vehicle_id;
+      van := coalesce(nullif(van, ''), '車両');
+      t := case new.kind
+        when 'alcohol' then format('%sでアルコール検知。確認してください', van)
+        when 'inspection' then format('%sの日常点検に要確認の項目があります', van)
+        when 'speeding' then format('%sで速度超過がありました', van)
+        when 'missing_check' then format('%sの点検が未実施です', van)
+        when 'incident' then '事故・ヒヤリハットの報告があります'
+        when 'pin_lock' then '管理者の暗証番号がロックされました'
+        else '対応が必要なお知らせがあります' end;
+      t := coalesce(t, '対応が必要なお知らせがあります');
+      b := 'くわしくはダッシュボードで確認してください。';
+    end if;
+    perform lineworks_send(new.company_id, t, b);
   exception when others then null;
   end;
   return new;

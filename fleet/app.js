@@ -1124,12 +1124,17 @@ else {
 // LINE WORKSに通知: the room URL is stored server-side and only its last 4 characters come back.
 {
   const el = id => document.getElementById(id);
-  const say = h => { el("lwrule").textContent = !h || !h.on ? "まだ設定されていません。" : `送信先：…${h.tail}　新しいお知らせはこのトークルームにも届きます（期限のお知らせは除く）。`; el("lwtest").disabled = el("lwoff").disabled = !h || !h.on; };
+  const say = h => {
+    const on = !!(h && h.on); el("lwnames").checked = !!(h && h.names);
+    const last = !on || !h.last_at ? "" : h.last >= 200 && h.last < 300 ? "　前回の送信：成功" : h.last ? `　前回の送信：失敗（${h.last}）。URLを確認してください` : h.last_err ? `　前回の送信：失敗（${h.last_err}）` : "";
+    el("lwrule").textContent = !on ? "まだ設定されていません。" : `送信先：…${h.tail}　新しいお知らせはこのトークルームにも届きます（期限のお知らせは除く・10分に10件まで）。${h.names ? "名前と測定値も送ります。" : "号車と内容だけを送ります。"}${last}`;
+    el("lwtest").disabled = el("lwoff").disabled = !on; };
   const load = async () => { if (demo) return say({ on: false }); const { data } = await sb.rpc("lineworks_hook"); say(data); };
-  const save = async url => { if (demo) { el("lwrule").textContent = "体験モードでは保存されません。"; return; } const { data, error } = await sb.rpc("set_lineworks_hook", { p_url: url }); if (error) throw error; el("lwform").reset(); say(data); };
+  const save = async url => { if (demo) { el("lwrule").textContent = "体験モードでは保存されません。"; return; } const { data, error } = await sb.rpc("set_lineworks_hook", { p_url: url, p_names: el("lwnames").checked }); if (error) throw error; el("lwurl").value = ""; say(data); };
   addEventListener("hashchange", () => { if (location.hash === "#settings") load(); });
   if (location.hash === "#settings") load();
-  el("lwform").addEventListener("submit", async e => { e.preventDefault(); try { await save(el("lwurl").value); } catch (err) { el("lwrule").textContent = err.message; } });
+  // An empty URL box with 保存 only changes the names setting (null keeps the stored URL).
+  el("lwform").addEventListener("submit", async e => { e.preventDefault(); try { await save(el("lwurl").value.trim() || null); } catch (err) { el("lwrule").textContent = err.message; } });
   el("lwoff").onclick = async () => { try { await save(""); } catch (err) { el("lwrule").textContent = err.message; } };
   el("lwtest").onclick = async () => { const { error } = await sb.rpc("lineworks_test"); el("lwrule").textContent = error ? error.message : "テストを送りました。トークルームに届いたか確認してください（数秒かかります）。"; };
 }
