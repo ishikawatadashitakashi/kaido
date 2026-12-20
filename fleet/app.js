@@ -407,7 +407,8 @@ $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
 $("csv").addEventListener("click", async () => {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
-  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // Text that Excel would run as a formula (= + - @ tab CR at the start) gets a leading ' ; plain numbers stay numbers.
+  const q = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
   // A real file with a UTF-8 BOM and CRLF line ends, so Excel on Windows opens the Japanese text correctly.
   const url = URL.createObjectURL(new Blob(["\uFEFF" + csv.replace(/\r?\n/g, "\r\n")], { type: "text/csv;charset=utf-8" }));
@@ -1149,9 +1150,13 @@ else {
   }
   async function geocode(list, done) {
     const cache = {}; let n = 0;
-    const one = async a => { try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
-      cache[a] = j && j[0] ? j[0].geometry.coordinates : null; } catch { cache[a] = null; } done(++n, list.length); };
-    const q = [...list]; await Promise.all([0, 1, 2, 3].map(async () => { while (q.length) await one(q.shift()); }));
+    // One request at a time, about 10 a second, to be polite to the free public service. Only the address is sent.
+    // A hit whose title stops before the house number is marked rough (町名まで).
+    for (const a of list) {
+      try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
+        cache[a] = j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[一二三四五六七八九十]+丁目/, "")) } : null; } catch { cache[a] = null; }
+      done(++n, list.length); await new Promise(r => setTimeout(r, 100));
+    }
     return cache;
   }
   const show = (html, msg) => { el("imprev").innerHTML = html; el("immsg").textContent = msg || ""; };
@@ -1168,6 +1173,7 @@ else {
   };
   el("imfile").onchange = async () => {
     const f = el("imfile").files[0]; rows = []; el("imgo").disabled = true; if (!f) return show("");
+    if (f.size > 5e6) return show("", "ファイルが大きすぎます（5MBまで）。何回かに分けて取り込んでください。");
     const cfgI = IM[mode], t = parse(await read(f));
     if (t.length < 2) return show("", "見出しの行と、1行以上のデータが必要です。");
     const head = t[0].map(norm), idx = {};
@@ -1175,9 +1181,11 @@ else {
     const miss = cfgI.need.filter(k => !(k in idx) && !(k === "address" && "lat" in idx));
     if (miss.length) return show("", `見出しに「${miss.map(k => cfgI.cols[k][0]).join("」「")}」が見つかりません。見本のCSVと同じ見出しにしてください。`);
     const bad = [];
-    rows = t.slice(1).map((r, n) => { const o = {}; for (const k in idx) o[k] = (r[idx[k]] || "").trim();
+    rows = t.slice(1).map((r, n) => { const o = { row: n + 2 }; for (const k in idx) o[k] = (r[idx[k]] || "").trim();
       for (const k of cfgI.dates) if (o[k] !== undefined) { const d = date(o[k]); if (d === null) { bad.push(`${n + 2}行目の${cfgI.cols[k][0]}「${o[k]}」`); o[k] = ""; } else o[k] = d; }
-      if (o.lat) { o.lat = parseFloat(o.lat); o.lng = parseFloat(o.lng); if (!isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      if (o.lat) { o.lat = Number(o.lat); o.lng = Number(o.lng); if (!isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      const cap = { name: 100, address: 200, note: 500 }; for (const k in cap) if (o[k]) o[k] = o[k].slice(0, cap[k]);
+      if (o.months) { const m = parseInt(o.months, 10); o.months = m >= 1 ? String(Math.min(m, 24)) : ""; }
       return o; }).filter(o => o.name);
     let lost = [];
     if (mode === "sites") {
@@ -1185,7 +1193,7 @@ else {
       if (need.length && !demo) {
         el("immsg").textContent = `住所から地図上の位置を調べています… 0 / ${need.length}`;
         const pos = await geocode(need, (i, n) => { el("immsg").textContent = `住所から地図上の位置を調べています… ${i} / ${n}`; });
-        rows.forEach(o => { if (o.lat == null && pos[o.address]) { o.lng = pos[o.address][0]; o.lat = pos[o.address][1]; } });
+        rows.forEach(o => { const g = pos[o.address]; if (o.lat == null && g) { o.lng = g.at[0]; o.lat = g.at[1]; o.rough = g.rough; } });
       }
       if (demo) rows.forEach(o => { if (o.lat == null) { o.lat = 35.6; o.lng = 139.7; } });
       lost = rows.filter(o => o.lat == null); rows = rows.filter(o => o.lat != null);
@@ -1196,6 +1204,7 @@ else {
       <div class="scroll"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
       ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
+      ${rows.some(o => o.rough) ? `<p class="mut">${new Set(rows.filter(o => o.rough).map(o => o.name)).size}か所は番地まで見つからず、位置は町名までです（${esc(rows.find(o => o.rough).name)} など）。到着の記録がずれるときは、取り込んだあとに位置を直してください。</p>` : ""}
       ${bad.length ? `<p class="wa">読めない日付は空欄にします：${esc(bad.slice(0, 3).join("、"))}${bad.length > 3 ? " ほか" : ""}</p>` : ""}`);
     el("imgo").disabled = !rows.length;
   };
@@ -1204,7 +1213,8 @@ else {
     el("imgo").disabled = true; el("immsg").textContent = "取り込んでいます…";
     try {
       const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => { const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: rows }); if (error) throw error; return data; })();
-      el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}`;
+      const sk = r.skipped || [];
+      el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}${sk.length ? `　取り込めなかった行 ${sk.length}行：${sk.slice(0, 3).map(x => `${x.row}行目（${x.reason}）`).join("、")}${sk.length > 3 ? " ほか" : ""}` : ""}`;
       rows = []; siteList = []; if (!demo) route();
     } catch (err) { el("immsg").textContent = "取り込めませんでした：" + err.message; el("imgo").disabled = false; }
   });
