@@ -408,15 +408,28 @@ function renderRecords() {
 }
 $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
-$("csv").addEventListener("click", async () => {
+// One CSV for any list of records: the month on screen, or the whole year kept by law (下の「1年分」).
+function saveRecordsCsv(list, name) {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
   const q = csvCell;
-  const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
+  const csv = [head.map(q).join(",")].concat(list.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
   // A real file with a UTF-8 BOM and CRLF line ends, so Excel on Windows opens the Japanese text correctly.
   const url = URL.createObjectURL(new Blob(["\uFEFF" + csv.replace(/\r?\n/g, "\r\n")], { type: "text/csv;charset=utf-8" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `alcohol-check-records_${$("month").value}.csv` });
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
-  $("copied").textContent = `${recs.length}件を保存しました`;
+}
+$("csv").addEventListener("click", () => { saveRecordsCsv(recs, `alcohol-check-records_${$("month").value}.csv`); $("copied").textContent = `${recs.length}件を保存しました`; });
+// 1年分: the records the law says to keep for a year, in one file, oldest first. A copy the company holds
+// itself, whatever happens to this service.
+$("csvyear").addEventListener("click", async () => {
+  const b = $("csvyear"); b.disabled = true;
+  try {
+    const months = [...$("month").options].map(o => o.value).reverse(), all = [];
+    for (const [i, m] of months.entries()) { $("copied").textContent = `読み込んでいます… ${i + 1} / ${months.length}か月`; all.push(...await api.book(m)); }
+    all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
+    saveRecordsCsv(all, `alcohol-check-records_${months[0]}_${months[months.length - 1]}.csv`);
+    $("copied").textContent = `${months.length}か月分・${all.length}件を保存しました`;
+  } catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
 let fixing = null;
 $("rtable").addEventListener("click", e => {
