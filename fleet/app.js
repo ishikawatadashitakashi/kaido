@@ -1121,6 +1121,18 @@ else {
     $("login").close(); start();
   });
 }
+// LINE WORKSに通知: the room URL is stored server-side and only its last 4 characters come back.
+{
+  const el = id => document.getElementById(id);
+  const say = h => { el("lwrule").textContent = !h || !h.on ? "まだ設定されていません。" : `送信先：…${h.tail}　新しいお知らせはこのトークルームにも届きます（期限のお知らせは除く）。`; el("lwtest").disabled = el("lwoff").disabled = !h || !h.on; };
+  const load = async () => { if (demo) return say({ on: false }); const { data } = await sb.rpc("lineworks_hook"); say(data); };
+  const save = async url => { if (demo) { el("lwrule").textContent = "体験モードでは保存されません。"; return; } const { data, error } = await sb.rpc("set_lineworks_hook", { p_url: url }); if (error) throw error; el("lwform").reset(); say(data); };
+  addEventListener("hashchange", () => { if (location.hash === "#settings") load(); });
+  if (location.hash === "#settings") load();
+  el("lwform").addEventListener("submit", async e => { e.preventDefault(); try { await save(el("lwurl").value); } catch (err) { el("lwrule").textContent = err.message; } });
+  el("lwoff").onclick = async () => { try { await save(""); } catch (err) { el("lwrule").textContent = err.message; } };
+  el("lwtest").onclick = async () => { const { error } = await sb.rpc("lineworks_test"); el("lwrule").textContent = error ? error.message : "テストを送りました。トークルームに届いたか確認してください（数秒かかります）。"; };
+}
 // 事務所の端末: each manager's own 4-digit PIN for confirming on the office tablet.
 {
   const show = async () => {
