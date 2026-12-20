@@ -79,11 +79,39 @@ label input,label textarea{margin-top:6px;font-weight:400}
 .kp p{margin:4px 0 0;font-size:12px;color:var(--muted)}
 .kp .w dd{color:var(--warn)}
 
-/* Today grid: 1fr + 384 rail, one 24px gap */
-.today{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:var(--gap);align-items:start}
-.maincol{display:grid;gap:var(--gap)}
-.mapwrap{position:relative;height:440px;overflow:hidden;background:var(--map-bg)}
+/* Today: board on the left, map and the to-do list on the right. On a laptop screen or larger the whole day fits
+   on one screen with no page scroll; only a list that is longer than its box scrolls inside it. */
+.today{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.side{display:grid;gap:16px}
+.mapwrap{position:relative;height:420px;overflow:hidden;background:var(--map-bg)}
 #map{position:absolute;inset:0}
+.railh{margin:0;padding:12px 16px 4px;font-size:13px;font-weight:600;border-top:1px solid var(--rule)}
+.boardcard{display:flex;flex-direction:column;min-height:0}
+.boardcard .ch{padding:12px 12px 4px}
+#board th,#board td{padding:0 8px;height:34px}
+#board th:first-child,#board td:first-child{padding-left:12px}
+#board td{font-size:13px}
+#board .pill{height:20px;padding:0 6px;font-size:11px}
+#board .strip{width:112px}
+@media (min-width:1000px) and (min-height:560px){
+ #v-today{height:100%;display:flex;flex-direction:column;padding:16px 20px}
+ #v-today .title{margin-bottom:12px}
+ #v-today .kp{margin-bottom:12px}
+ #v-today .kp div{padding:8px 14px}
+ #v-today .kp dl{display:flex;align-items:baseline;gap:10px;margin:0}
+ #v-today .kp dd{margin:0;font-size:22px}
+ #v-today .kp p{margin:0}
+ .today{flex:1;min-height:0;grid-template-columns:minmax(0,592px) minmax(300px,1fr);grid-template-rows:minmax(0,1fr)}
+ .boardcard .scroll{flex:1;min-height:0;overflow:auto}
+ #board th,#board td{height:auto;padding-top:0;padding-bottom:0}
+ #board{height:100%}
+ #board thead th{height:28px}
+ #board tbody td{height:28px}
+ .side{min-height:0;grid-template-rows:minmax(160px,1fr) auto}
+ .mapwrap{height:auto}
+ .rail{max-height:min(260px,36vh);overflow:auto}
+}
+@media (min-width:1500px){ .today{grid-template-columns:minmax(0,680px) minmax(0,1fr)} #board .strip{width:150px} }
 .chips{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}.chips::-webkit-scrollbar{display:none}
 .chip{min-height:30px;padding:0 10px;font-size:13px;font-weight:500;background:var(--sheet);color:var(--text);border:1px solid var(--control);flex:none}
 .chip:hover{background:var(--raised)}
@@ -95,8 +123,6 @@ label input,label textarea{margin-top:6px;font-weight:400}
 .replay .icon{min-width:36px;padding:0;justify-content:center}
 .replay input{flex:1;accent-color:var(--text);border:0;padding:0;min-height:0}
 .replay span{font-weight:500;min-width:44px}
-.rail{display:grid;gap:8px}
-.rail h2+.card{margin-bottom:8px}
 .list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--rule)}
 .list>div:first-child{border-top:0}
 .list b{font-weight:500;display:block}
@@ -225,3 +251,9 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 .trial p{margin:0 0 10px;font-size:13px;color:var(--muted)}
 .trial .btn{width:100%;justify-content:center}
 .legalnote{margin:12px 0 0;font-size:12px;color:var(--muted);text-align:center}.legalnote a{color:inherit}
+@media (min-width:1000px) and (min-height:560px){
+ .rail .ch{padding:10px 16px 2px}
+ .rail .list>div{padding:8px 16px}
+ .rail .list p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .railh{padding:8px 16px 2px}
+}

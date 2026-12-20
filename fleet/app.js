@@ -88,24 +88,60 @@ const api = new Proxy(api0, { get: (t, k) => { const f = t[k]; if (typeof f !== 
 // ---------- map ----------
 let map, tracks = [], speed = [], sel = null, board = [];
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-const M = dark ? { bg: "#000000", water: "#0b1018", road: "#232327", halo: "#000000", depot: "#f5f5f7" }
-               : { bg: "#eceeed", water: "#d3dce2", road: "#ffffff", halo: "#ffffff", depot: "#141516" };
+const M = dark ? { bg: "#0b0b0d", water: "#0d1622", road: "#2a2a30", major: "#3a3a42", park: "#0f1a12", building: "#141417", rail: "#4a4a52", label: "#c8c8cc", minor: "#8a8a90", halo: "#000000", depot: "#f5f5f7" }
+               : { bg: "#eef0ef", water: "#cddbe6", road: "#ffffff", major: "#fbe9c6", park: "#dde8d6", building: "#e2e4e3", rail: "#9a9ea2", label: "#3a3c3e", minor: "#6a6e72", halo: "#ffffff", depot: "#141516" };
+const JA = ["coalesce", ["get", "name:ja"], ["get", "name"]];
 const paper = M.bg;
 function makeMap() {
   if (!window.maplibregl) return;
   try {
     map = new maplibregl.Map({
       container: "map", center: depot, zoom: 13.4, attributionControl: { compact: true },
-      style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] }
+      style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {},
+        layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
+      localIdeographFontFamily: "'Hiragino Sans', 'IBM Plex Sans JP', 'Noto Sans JP', sans-serif"
     });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), "bottom-left");
     map.on("error", () => {}); // street tiles may be unreachable; the ink layers still draw
     map.on("load", () => {
       mapReady = true; drawMap();
       // Street context under the ink, from OpenFreeMap (free, OpenStreetMap data)
       try {
         map.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" });
-        map.addLayer({ id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": M.water } }, "speed");
-        map.addLayer({ id: "roads", type: "line", source: "omt", "source-layer": "transportation", paint: { "line-color": M.road, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 16, 3] } }, "speed");
+        const under = (l) => map.addLayer(l, "speed"), over = (l) => map.addLayer(l, "heads");
+        const font = ["Noto Sans Regular"], fontB = ["Noto Sans Bold"];
+        under({ id: "park", type: "fill", source: "omt", "source-layer": "park", paint: { "fill-color": M.park } });
+        under({ id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": M.water } });
+        under({ id: "building", type: "fill", source: "omt", "source-layer": "building", minzoom: 15, paint: { "fill-color": M.building } });
+        under({ id: "rail", type: "line", source: "omt", "source-layer": "transportation", filter: ["==", ["get", "class"], "rail"],
+          paint: { "line-color": M.rail, "line-width": 1.2, "line-dasharray": [3, 2] } });
+        under({ id: "roads", type: "line", source: "omt", "source-layer": "transportation", filter: ["!", ["in", ["get", "class"], ["literal", ["rail", "transit", "path", "ferry"]]]],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": M.road, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.4, 16, 3] } });
+        under({ id: "majors", type: "line", source: "omt", "source-layer": "transportation", filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": M.major, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 6] } });
+        // Japanese labels above the routes, with a halo so they read over the ink
+        const halo = { "text-halo-color": M.halo, "text-halo-width": 1.6 };
+        over({ id: "roadnames", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 13,
+          filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]],
+          layout: { "symbol-placement": "line", "text-field": JA, "text-font": font, "text-size": 11 },
+          paint: { "text-color": M.minor, ...halo } });
+        over({ id: "areas", type: "symbol", source: "omt", "source-layer": "place",
+          filter: ["in", ["get", "class"], ["literal", ["city", "town", "suburb", "quarter", "neighbourhood"]]],
+          layout: { "text-field": JA, "text-font": fontB, "text-size": ["match", ["get", "class"], ["city", "town"], 14, "suburb", 13, 11.5], "text-padding": 6 },
+          paint: { "text-color": M.label, ...halo } });
+        over({ id: "stations", type: "symbol", source: "omt", "source-layer": "poi", minzoom: 12,
+          filter: ["==", ["get", "class"], "railway"],
+          layout: { "text-field": JA, "text-font": font, "text-size": 11, "icon-optional": true, "text-anchor": "top", "text-offset": [0, 0.3] },
+          paint: { "text-color": M.label, ...halo } });
+        over({ id: "stationdots", type: "circle", source: "omt", "source-layer": "poi", minzoom: 12, filter: ["==", ["get", "class"], "railway"],
+          paint: { "circle-radius": 3, "circle-color": M.halo, "circle-stroke-color": M.label, "circle-stroke-width": 1.5 } });
+        over({ id: "landmarks", type: "symbol", source: "omt", "source-layer": "poi", minzoom: 15,
+          filter: ["all", ["!=", ["get", "class"], "railway"], ["<=", ["get", "rank"], 3]],
+          layout: { "text-field": JA, "text-font": font, "text-size": 10.5 },
+          paint: { "text-color": M.minor, ...halo } });
       } catch (e) {}
     });
   } catch (e) { map = null; }
@@ -130,12 +166,15 @@ function drawMap() {
   upsert("heads", fc(heads), { type: "circle", paint: { "circle-radius": 6, "circle-color": ["get", "ink"], "circle-stroke-color": M.halo, "circle-stroke-width": 2, "circle-opacity": ["case", ["==", ["get", "on"], 1], 1, 0.2], "circle-stroke-opacity": ["case", ["==", ["get", "on"], 1], 1, 0.2] } });
   upsert("depot", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]), { type: "circle", paint: { "circle-radius": 6, "circle-color": M.halo, "circle-stroke-color": M.depot, "circle-stroke-width": 2.5 } });
 }
+// The map box takes whatever height the screen leaves, so follow its size and keep the routes framed.
+let fitT = 0;
+new ResizeObserver(() => { if (!map) return; map.resize(); clearTimeout(fitT); fitT = setTimeout(fit, 150); }).observe(document.querySelector("#v-today .mapwrap"));
 function fit() {
   if (!map) return;
   const pts = tracks.filter(t => !sel || t.vehicle_id === sel).flatMap(t => t.points.map(p => [p[1], p[2]]));
   if (pts.length < 2) return;
   const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-  map.fitBounds(b, { padding: { top: 70, bottom: 80, left: 40, right: 40 }, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600, maxZoom: 15.5 });
+  map.fitBounds(b, { padding: { top: 56, bottom: 28, left: 24, right: 24 }, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600, maxZoom: 15.5 });
 }
 
 // ---------- replay ----------
@@ -215,15 +254,14 @@ function renderToday() {
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
   const rep = b => b.rest ? "" : b.approved_at ? `<span class="ok">確認済み</span>` : b.submitted_at ? `<button class="btn ghost sm" data-r="${esc(b.report_id)}">確認</button>` : `<span class="mut">未提出</span>`;
   $("board").tBodies[0].innerHTML = board.length ? board.map(b => `<tr class="click${sel === b.vehicle_id ? " sel" : ""}" data-v="${esc(b.vehicle_id)}">
-    <td><span class="van" style="background:${esc(b.ink)}"></span>${esc(b.vehicle)}${b.locked_reason ? ` <span class="pill">ロック中</span>` : ""}</td>
+    <td><span class="van" style="background:${esc(b.ink)}"></span>${esc(b.vehicle)}${b.locked_reason ? ` <span class="pill" title="アルコール検知のため運転不可">ロック</span>` : ""}</td>
     <td>${b.driver ? esc(b.driver) : `<span class="mut">—</span>`}</td>
-    <td class="num">${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">${esc(b.holiday || "休み")}</span>` : `<span class="pill">未実施</span>`}${b.holiday_work ? ` <span class="pill hol">休日出勤</span>` : ""}</td>
-    <td>${b.pre_at ? (b.inspection_ok ? `<span class="ok">良好</span>` : `<span class="pill">要確認</span>`) : `<span class="mut">—</span>`}</td>
+    <td class="num">${b.pre_at && !b.inspection_ok ? `<span class="pill" title="日常点検で要確認">点検</span> ` : ""}${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">${esc(b.holiday || "休み")}</span>` : `<span class="pill">未実施</span>`}${b.holiday_work ? ` <span class="pill hol">休日出勤</span>` : ""}</td>
     <td class="num">${b.post_at ? mg(b.post_alcohol, b.post_at) : `<span class="mut">—</span>`}</td>
     <td>${strip(b)}</td>
     <td class="num">${(b.distance_m_today / 1000).toFixed(1)}<small> km</small></td>
     <td title="${esc(b.note || "")}">${rep(b)}</td></tr>`).join("")
-    : `<tr><td colspan="8"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
+    : `<tr><td colspan="7"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
 }
 $("board").addEventListener("click", async e => {
   const a = e.target.closest("button[data-r]");
