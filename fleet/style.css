@@ -93,7 +93,7 @@ label input,label textarea{margin-top:6px;font-weight:400}
 #board td{font-size:13px}
 #board .pill{height:20px;padding:0 6px;font-size:11px}
 #board .strip{width:112px}
-@media (min-width:1000px) and (min-height:560px){
+@media (min-width:1150px) and (min-height:560px){
  #v-today{height:100%;display:flex;flex-direction:column;padding:16px 20px}
  #v-today .title{margin-bottom:12px}
  #v-today .kp{margin-bottom:12px}
@@ -110,7 +110,7 @@ label input,label textarea{margin-top:6px;font-weight:400}
  #board .strip{width:96px}
  #board th,#board td{padding-left:6px;padding-right:6px}
  .side{min-height:0;grid-template-rows:minmax(220px,1.5fr) minmax(0,1fr)}
- .mapwrap{height:auto}
+ #v-today .mapwrap{height:auto}
  .rail{min-height:0;overflow:auto}
 }
 @media (min-width:1500px){ .today{grid-template-columns:minmax(0,680px) minmax(0,1fr)} #board .strip{width:150px} }
@@ -169,12 +169,21 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
 .row{display:flex;gap:10px}
 .row.end{justify-content:flex-end;margin-top:20px}
 
-@media(max-width:1180px){.today{grid-template-columns:minmax(0,1fr)}.form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1180px){.form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Mid-size screens: map and to-do list side by side on top, the whole board full width under them */
+@media (max-width:1149px){
+ .today{grid-template-columns:minmax(0,1fr)}
+ .side{order:-1;grid-template-columns:minmax(0,1fr) minmax(260px,340px)}
+ #v-today .mapwrap{height:360px}
+ .rail{max-height:360px;overflow:auto}
+}
 @media(max-width:820px){
   body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
   .nav{grid-row:1;flex-direction:row;align-items:center;gap:8px;padding:8px 12px;overflow-x:auto}
   .mark{padding:0 6px 0 0}.mark span{display:none}
-  #tabs{flex-direction:row}#tabs a small,#tabs svg{display:none}
+  #tabs{flex-direction:row;flex:1;overflow-x:auto;scrollbar-width:none}#tabs::-webkit-scrollbar{display:none}
+  #tabs a{flex:none;white-space:nowrap;padding:0 10px}#tabs a small{display:none}
+  .nav{overflow:visible}
   .me{margin:0 0 0 auto;padding:0}.me>span{display:none}
   .bar{display:none}
   .demo,.sheet{grid-column:1;margin:0}
@@ -185,6 +194,18 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
   .kp{grid-template-columns:repeat(2,minmax(0,1fr))}
   .kp div:nth-child(3){border-left:0}.kp div:nth-child(n+3){border-top:1px solid var(--border)}
   .mapwrap{height:52vh}
+  .side{grid-template-columns:minmax(0,1fr)}
+  .rail{max-height:none}
+  /* Phone: each van is a small card instead of a wide table row */
+  #board thead{display:none}
+  #board,#board tbody{display:block}
+  #board tr{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;column-gap:8px;padding:10px 12px;border-top:1px solid var(--rule)}
+  #board td{height:auto;border:0;padding:2px 0!important;text-align:left;white-space:nowrap}
+  #board td.vn{grid-column:1/3;font-weight:600}
+  #board td.dr{grid-column:3/5;text-align:right}
+  #board td.st{grid-column:1/-1;padding:6px 0!important}
+  #board td.st .strip{width:100%}
+  #board td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted)}
   .form{grid-template-columns:minmax(0,1fr)}
   .toolbar{flex-wrap:wrap}
   th,td{padding:0 10px}
@@ -253,9 +274,16 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 .trial p{margin:0 0 10px;font-size:13px;color:var(--muted)}
 .trial .btn{width:100%;justify-content:center}
 .legalnote{margin:12px 0 0;font-size:12px;color:var(--muted);text-align:center}.legalnote a{color:inherit}
-@media (min-width:1000px) and (min-height:560px){
+@media (min-width:1150px) and (min-height:560px){
  .rail .ch{padding:10px 16px 2px}
  .rail .list>div{padding:8px 16px}
  .rail .list p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .railh{padding:8px 16px 2px}
 }
+/* round 8: route suggestion legend and the km chart */
+#plegend i.dash{background:none;border-top:2px dashed var(--muted);height:0}
+#plegend .moves{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;font-size:13px;width:100%}
+#plegend .moves b{font-weight:600}
+#kmchart line.grid{stroke:var(--rule);stroke-width:1;vector-effect:non-scaling-stroke}
+#kmchart text.gl{font-size:10px}
+#plegend{flex-wrap:wrap;max-width:calc(100% - 24px)}

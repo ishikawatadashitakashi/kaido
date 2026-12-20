@@ -70,13 +70,13 @@ footer{margin-top:10px;color:#5e6163;font-size:10px}
   $("head").innerHTML = `<dt>事業所</dt><dd>${esc(co?.name || "")} ${esc(me?.offices?.name || "")}</dd><dt>安全運転管理者</dt><dd>${esc(on("manager", first, last))}</dd><dt>副安全運転管理者</dt><dd>${esc(on("deputy", first, last))}</dd>`;
   const K = { pre: "運転前", post: "運転後" }, M = { in_person: "対面", remote_video: "ビデオ通話", remote_phone: "電話" };
   const F = { note: "点検・その他", instruction: "指示事項", method: "確認方法", vehicle: "車両", alcohol_mg_per_l: "測定値", kind: "区分" };
-  const dt = iso => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const dt = iso => new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   $("rows").innerHTML = rows.map(r => `<tr class="${r.alcohol_mg_per_l > 0 ? "alc" : ""}"><td>${esc(dt(r.checked_at))}</td><td>${K[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.plate || r.vehicle)}</td><td>${M[r.method] || ""}</td><td>${esc(r.detector || "—")}</td>
     <td class="num">${r.alcohol_mg_per_l > 0 ? "有" : "無"} ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L</td><td>${r.feeling_ok ? "良" : "不良"}</td><td>${r.inspection_ok ? "良" : "要確認"}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}（${esc(r.confirmed_role || "")}）<br>${M[r.confirm_method] || ""} ${esc(dt(r.confirmed_at))}${r.late_confirm ? `<br><b>事後確認</b>（${r.confirm_delay_min >= 120 ? Math.floor(r.confirm_delay_min / 60) + "時間後" : r.confirm_delay_min + "分後"}）` : ""}` : "未確認"}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正（${esc(dt(c.at))}・${esc(c.by)}）${esc(F[c.field] || c.field)}: ${esc(c.old ?? "")} → ${esc(c.new)}。理由: ${esc(c.reason)}</span>`).join("")}</td></tr>`).join("")
     || `<tr><td colspan="11">この月の記録はありません。</td></tr>`;
-  $("foot").textContent = `道路交通法施行規則第9条の10に基づく記録。記録は1年間保存されます。作成 ${now.toLocaleString("ja-JP")}・Kaidō Fleet`;
+  $("foot").textContent = `道路交通法施行規則第9条の10に基づく記録。記録は1年間保存されます。作成 ${now.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}・Kaidō Fleet`;
   $("msg").textContent = "";
 })();
 </script>
