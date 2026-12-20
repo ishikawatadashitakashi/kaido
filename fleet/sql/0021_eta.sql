@@ -32,7 +32,7 @@ begin
   if p_token is null or length(p_token) < 32 then return jsonb_build_object('ok', false); end if;
   select * into j from jobs where share_token = p_token;
   if j.id is null or j.status = 'cancelled' or j.shared_at < now() - interval '7 days'
-     or (j.status = 'done' and j.finished_at < now() - interval '6 hours') then
+     or (j.status = 'done' and j.finished_at < now() - interval '48 hours') then
     return jsonb_build_object('ok', false);
   end if;
   select name into co from companies where id = j.company_id;

@@ -708,7 +708,7 @@ async function loadInsights() {
   $("ratebox").hidden = !rt || !rt.n;
   if (rt && rt.n) {
     const pc = n => Math.round(100 * n / rt.n);
-    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（リンクを送った完了 ${rt.asked}件のうち）` : ""}${rt.changed ? `・管理者の訂正 ${rt.changed}件` : ""}</span></p>`
+    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（リンクを送った完了 ${rt.asked}件のうち）` : ""}${rt.quick ? `・完了から2分以内の回答 ${rt.quick}件` : ""}${rt.changed ? `・管理者の訂正 ${rt.changed}件` : ""}</span></p>`
       + (rt.low || []).map(l => `<div><div><b>${esc(l.site)}</b><p>${md(l.at.slice(0, 10))}・${esc(l.kind)}・${esc(l.tech || "")}${l.note ? `・${esc(l.note)}` : ""}</p></div><span class="pill">不満</span></div>`).join("");
   }
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
@@ -984,12 +984,12 @@ async function showSite(id) {
   const old = e => e.installed_on && (new Date().getFullYear() - +e.installed_on.slice(0, 4)) >= 10;
   $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="row"><span class="mut">${esc(s.code || "")}</span><button class="btn ghost sm" data-print title="機器台帳と訪問の履歴を、お客様に渡せる1枚にして印刷します">印刷</button></span></div>
     <p class="ponly">${esc($("office").textContent)}　${new Date().toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric" })}現在</p>
-    <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt>現場メモ</dt><dd>${esc(s.access_note)}</dd>` : ""}</dl>
+    <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt class="nop">現場メモ</dt><dd class="nop">${esc(s.access_note)}</dd>` : ""}</dl>
     <h3 class="railh">機器台帳</h3>
     <table class="eq"><thead><tr><th>機器</th><th>設置</th><th>前回</th><th class="num">修理</th></tr></thead><tbody>${s.equipment.map(e => `<tr><td>${esc(e.model || e.kind)}${old(e) && e.repairs_90d >= 2 ? ` <span class="pill late">入れ替え提案</span>` : ""}<small class="mut" style="display:block">製造番号 ${esc(e.serial || "—")}</small></td><td class="${old(e) ? "wa" : ""}">${e.installed_on ? e.installed_on.slice(0, 7).replace("-", "年") + "月" : "—"}</td><td>${e.last ? md(localDay(new Date(e.last))) : "—"}</td><td class="num${e.repairs_90d >= 2 ? " wa" : ""}">${e.repairs_90d}</td></tr>`).join("")}</tbody></table>
-    <h3 class="railh">訪問の履歴　<small class="mut">GPSの到着・出発から自動記録</small></h3>
-    <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late">枠の後</span>` : ""}
-      <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} ${esc(v.driver || "")}` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<br>${esc(v.note)}` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
+    <h3 class="railh">訪問の履歴　<small class="mut nop">GPSの到着・出発から自動記録</small></h3>
+    <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late nop">枠の後</span>` : ""}
+      <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} <span class="nop">${esc(v.driver || "")}</span><span class="pin2">${esc((v.driver || "").split(/[ 　]/)[0])}</span>` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<span class="nop"><br>${esc(v.note)}</span>` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
 }
 $("stable").addEventListener("click", e => { const r = e.target.closest("tr[data-s]"); if (r) showSite(r.dataset.s); });
 // 現場の印刷: only this card goes on paper (機器台帳 + 訪問の履歴), for the customer's own file.

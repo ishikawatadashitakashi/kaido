@@ -729,7 +729,7 @@ tr:hover .rowmenu summary{opacity:1}
 #rates p{margin:2px 0 0;color:var(--muted);font-size:12px}
 
 /* 現場の印刷: the site card alone, black on white, no buttons */
-.ponly{display:none}
+.ponly,.pin2{display:none}
 @media print{
   body.psite>*:not(main),body.psite main>*:not(#v-sites),body.psite #v-sites>*:not(.sites),body.psite .sites>*:not(#sdetail){display:none!important}
   body.psite,body.psite main,body.psite #v-sites,body.psite .sites{display:block;margin:0;padding:0;background:#fff;min-height:0;height:auto}
@@ -737,6 +737,8 @@ tr:hover .rowmenu summary{opacity:1}
   body.psite #sdetail .btn,body.psite #sdetail button,body.psite #sdetail .eq .pill{display:none}
   body.psite #sdetail .wa{color:#000;font-weight:400}
   body.psite #sdetail .ponly{display:block;font-size:12px;margin:0 0 8px}
+  body.psite #sdetail .pin2{display:inline}
+  body.psite #sdetail .nop{display:none!important}
   body.psite #sdetail table,body.psite #sdetail li{break-inside:avoid}
   @page{size:A4;margin:14mm}
 }

@@ -32,6 +32,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px}
 .rate button{font:inherit;font-size:16px;min-height:48px;border-radius:6px;border:1px solid var(--border);background:var(--sheet);color:var(--text);cursor:pointer}
 .rate button:active{background:var(--ground)}
 .rate p{margin:0;color:var(--muted)}
+.rate p.note{margin-top:10px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -41,7 +42,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px}
 <p class="sub" id="sub"></p>
 <div class="card" id="etabox" hidden><div class="eta"><b id="eta"></b><span id="left"></span></div></div>
 <div class="card" id="stepbox" hidden><ol id="steps"></ol></div>
-<div class="card rate" id="rate" hidden><h2>今回の対応はいかがでしたか</h2><div class="opts" id="opts"><button data-r="3">満足</button><button data-r="2">ふつう</button><button data-r="1">不満</button></div><p id="thanks" hidden>ご回答ありがとうございました。</p></div>
+<div class="card rate" id="rate" hidden><h2>今回の対応はいかがでしたか</h2><div class="opts" id="opts"><button data-r="3">満足</button><button data-r="2">ふつう</button><button data-r="1">不満</button></div><p class="note" id="rnote">回答は担当者ではなく、会社に届きます。</p><p id="thanks" hidden>ご回答ありがとうございました。</p></div>
 <div class="card" id="detail" hidden><dl id="dl"></dl></div>
 <p class="note" id="note" hidden>到着の時刻は道路の状況により前後します。この画面は1分ごとに新しくなります。</p>
 <footer>Kaidō Fleet</footer>
@@ -104,14 +105,14 @@ function render(d) {
   $("note").hidden = !["on_the_way", "next", "scheduled", "arranging"].includes(d.state);
   // After 完了: one tap, once. Only the customer answers here; the technician's phone does not ask.
   $("rate").hidden = d.state !== "done";
-  $("opts").hidden = !!d.rated; $("thanks").hidden = !d.rated;
+  $("opts").hidden = $("rnote").hidden = !!d.rated; $("thanks").hidden = !d.rated;
 }
 $("opts").onclick = async e => {
   const b = e.target.closest("[data-r]"); if (!b) return;
   $("opts").querySelectorAll("button").forEach(x => x.disabled = true);
   let ok = q.has("demo");
   if (!ok && sb) { const { data } = await sb.rpc("rate_by_token", { p_token: token, p_rating: +b.dataset.r }); ok = !!data?.ok; }
-  if (ok) { $("opts").hidden = true; $("thanks").hidden = false; }
+  if (ok) { $("opts").hidden = $("rnote").hidden = true; $("thanks").hidden = false; }
   else { $("opts").querySelectorAll("button").forEach(x => x.disabled = false); $("thanks").hidden = false; $("thanks").textContent = "送れませんでした。もう一度お試しください。"; }
 };
 

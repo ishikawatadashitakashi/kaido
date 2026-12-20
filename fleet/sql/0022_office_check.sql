@@ -8,9 +8,11 @@
 -- Needs pgcrypto (Supabase: schema extensions). Safe to run more than once.
 
 -- ---------- Manager PINs (hash only) ----------
--- 5 wrong tries lock the PIN for 15 minutes and tell the managers. 20 wrong tries in total lock it until
+-- 5 wrong tries lock the PIN for 15 minutes and tell the managers. 20 wrong tries without a right one lock it until
 -- its owner sets a new one after signing in with their password again.
 -- Changing a PIN needs the current PIN, or a password sign-in in the last 10 minutes (for a forgotten PIN).
+-- The new alert kind is only used inside function bodies, never by a statement in this file, so the whole file
+-- can be pasted and run in one go (Postgres 12+ allows ADD VALUE inside a transaction when it is not used there).
 alter type alert_kind add value if not exists 'pin_lock';
 create table if not exists manager_pins (
   user_id uuid primary key references members (user_id) on delete cascade,
@@ -73,7 +75,7 @@ begin
   if r.user_id is null then return 'bad'; end if;
   if r.locked_until is not null and r.locked_until > now() then return 'locked'; end if;
   if r.pin_hash = crypt(coalesce(p_pin, ''), r.pin_hash) then
-    update manager_pins set failed = 0, locked_until = null where user_id = p_user;
+    update manager_pins set failed = 0, total_failed = 0, locked_until = null where user_id = p_user;
     return 'ok';
   end if;
   update manager_pins set failed = r.failed + 1, total_failed = r.total_failed + 1,

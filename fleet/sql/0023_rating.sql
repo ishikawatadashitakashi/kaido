@@ -24,7 +24,7 @@ revoke insert, update, delete on rating_changes from anon, authenticated;
 -- The earlier version let the technician save it from the phone; that path is gone.
 drop function if exists rate_job(uuid, int);
 
--- The customer, from the 到着予定 link: only after 完了, while the link works, and only the first answer counts.
+-- The customer, from the 到着予定 link: only after 完了, within 48 hours, and only the first answer counts.
 create or replace function rate_by_token(p_token text, p_rating int) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare j jobs;
@@ -34,8 +34,11 @@ begin
   end if;
   select * into j from jobs where share_token = p_token for update;
   if j.id is null or j.status <> 'done' or j.shared_at < now() - interval '7 days'
-     or j.finished_at < now() - interval '6 hours' then
+     or j.finished_at < now() - interval '48 hours' then
     return jsonb_build_object('ok', false);
+  end if;
+  -- Only from the customer's own browser: a signed-in staff session (the technician's or a manager's) can't answer.
+  if auth.uid() is not null then return jsonb_build_object('ok', false, 'staff', true);
   end if;
   if j.rating is not null then return jsonb_build_object('ok', true, 'already', true); end if;
   update jobs set rating = p_rating, rated_at = now() where id = j.id;
@@ -72,6 +75,8 @@ begin
     'n', count(*), 'good', count(*) filter (where rating = 3), 'ok', count(*) filter (where rating = 2), 'bad', count(*) filter (where rating = 1),
     'asked', (select count(*) from jobs jj where jj.company_id = co and jj.status = 'done' and jj.share_token is not null
                and (jj.finished_at at time zone 'Asia/Tokyo')::date between p_from and p_to),
+    -- Answers within 2 minutes of 完了 were likely given in front of the technician; shown apart on 分析.
+    'quick', count(*) filter (where rated_at < finished_at + interval '2 minutes'),
     'changed', (select count(*) from rating_changes rc join jobs jj on jj.id = rc.job_id where rc.company_id = co
                and (jj.finished_at at time zone 'Asia/Tokyo')::date between p_from and p_to),
     'low', coalesce((select jsonb_agg(x order by x->>'at' desc) from (
