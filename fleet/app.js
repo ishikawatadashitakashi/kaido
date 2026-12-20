@@ -300,7 +300,11 @@ function renderToday() {
     + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
   $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
+<<<<<<< HEAD
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}で開く">›</a></div>`).join("")
+=======
+  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="btn ghost" href="${d.href || "#vehicles"}">${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}</a></div>`).join("")
+>>>>>>> origin/main
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
@@ -538,7 +542,11 @@ async function loadTeam() {
     <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
     <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td>${licCell(m)}${L.has(m.user_id) && m.active !== false ? ` <button class="link" data-lic="${esc(m.user_id)}">編集</button>` : ""}</td>
+<<<<<<< HEAD
     <td class="rowmenu">${(() => { const items = (m.active !== false && m.role === "driver" ? `<button data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : "") + (m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : "") + (m.role !== "admin" && m.user_id !== myId ? `<button class="${m.active === false ? "" : "danger"}" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""); return items ? `<details><summary aria-label="${esc(m.display_name)}の操作">…</summary><div class="menu">${items}</div></details>` : ""; })()}</td></tr>`).join("");
+=======
+    <td class="row">${m.active !== false && m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : ""}${m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}${m.role !== "admin" && m.user_id !== myId ? `<button class="btn ghost" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""}</td></tr>`).join("");
+>>>>>>> origin/main
 }
 $("ttable").addEventListener("click", async e => {
   const lb = e.target.closest("button[data-lic]"); if (lb) { openLicence(lb.dataset.lic); return; }
