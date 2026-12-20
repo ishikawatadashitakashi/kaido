@@ -375,6 +375,41 @@ select pg_temp.val(format('select confirm_checks(array[%L]::uuid[], ''in_person'
 reset role;
 select pg_temp.ok('manager: own check stays unconfirmed', (select confirmed_at is null from checks where id = :'chkown'));
 
+
+-- ================= 9. reports, fuel, speed events, drive limits =================
+set fleet.seeding = 'on';
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at) values (:'coa', :'vana', :B, now() - interval '50 hours', now() - interval '48 hours') returning id as driveold \gset
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at) values (:'coa', :'vana', :B, now() - interval '100 hours', now() - interval '98 hours') returning id as driveold4 \gset
+set fleet.seeding = 'off';
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('phone: fuel log on company C van refused', pg_temp.fails(format(
+  'insert into fuel_logs (company_id, vehicle_id, driver_id, litres, yen) values (%L, %L, %L, 30, 5000)', :'coa', :'vanc', :B)));
+select pg_temp.ok('phone: own fuel log saves', not pg_temp.fails(format(
+  'insert into fuel_logs (company_id, vehicle_id, driver_id, litres, yen) values (%L, %L, %L, 30, 5000)', :'coa', :'vana', :B)));
+select pg_temp.ok('phone: daily report on company C van refused', pg_temp.fails(format(
+  'insert into daily_reports (company_id, vehicle_id, driver_id, day) values (%L, %L, %L, current_date)', :'coa', :'vanc', :B)));
+select pg_temp.ok('phone: own daily report saves', not pg_temp.fails(format(
+  'insert into daily_reports (company_id, vehicle_id, driver_id, day) values (%L, %L, %L, current_date)', :'coa', :'vana', :B)));
+select pg_temp.run(format('update daily_reports set vehicle_id = %L where driver_id = %L', :'vanc', :B));
+select pg_temp.ok('phone: speed event insert refused', pg_temp.fails(format(
+  'insert into speed_events (company_id, vehicle_id, driver_id, started_at, ended_at, limit_kmh, max_speed_kmh) values (%L, %L, %L, now(), now(), 50, 40)', :'coa', :'vana', :B)));
+select pg_temp.ok('phone: can end own open drive', pg_temp.run(format('update drives set ended_at = now() where id = %L', :'driveb')) = 'ok');
+select pg_temp.ok('phone: the end time is saved', (select ended_at is not null from drives where id = :'driveb'));
+select pg_temp.run(format('update drives set distance_m = 99999 where id = %L', :'driveb'));
+select pg_temp.run(format('update drives set ended_at = now() where id = %L', :'driveold'));
+select pg_temp.ok('phone: points inside the drive time save', not pg_temp.fails(format(
+  'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''1 minute'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveb')));
+select pg_temp.ok('phone: points outside the drive time refused', pg_temp.fails(format(
+  'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''30 days'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveb')));
+select pg_temp.ok('phone: late points within 3 days save', not pg_temp.fails(format(
+  'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''49 hours'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold')));
+select pg_temp.ok('phone: points for a drive ended 4 days ago refused', pg_temp.fails(format(
+  'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''99 hours'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold4')));
+reset role;
+select pg_temp.ok('phone: daily report cannot move to company C van', (select count(*) from daily_reports where driver_id = :B and vehicle_id = :'vanc') = 0);
+select pg_temp.ok('phone: distance cannot be rewritten', (select distance_m from drives where id = :'driveb') <> 99999);
+select pg_temp.ok('phone: drive ended 2 days ago cannot be changed', (select ended_at < now() - interval '47 hours' from drives where id = :'driveold'));
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;
