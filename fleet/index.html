@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=26" rel="stylesheet">
+<link href="style.css?v=27" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -89,14 +89,14 @@
    <label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
-    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
    <div class="card" id="sdetail"><p class="empty">現場を選択すると、設置機器と訪問履歴が表示されます。</p></div>
   </div>
  </section>
  <section id="v-roll" class="view" hidden>
-  <div class="title"><div><h1>点呼の確認</h1><details class="tip"><summary aria-label="説明"></summary><p>アルコールチェックは、安全運転管理者（または副管理者・補助者）が一件ずつ確認して記録します。</p></details></div></div>
+  <div class="title"><div><h1>点呼の確認</h1><details class="tip"><summary aria-label="説明"></summary><p>アルコールチェックは、安全運転管理者（または副管理者・補助者）が一件ずつ確認して記録します。「要確認」はアルコール検知・体調不良・点検異常があったもので、指示事項を記録してください。「運転後のチェックが未実施」は、運転前のチェック後、22時までに運転後のチェックがないものです。</p></details></div></div>
   <div class="card">
-   <div class="ch"><h2>要確認</h2><span class="mut">アルコール検知・体調不良・点検異常があったものです。指示事項を記録してください。</span></div>
+   <div class="ch"><h2>要確認</h2></div>
    <div class="list" id="flagged"></div>
   </div>
   <div class="card">
@@ -109,7 +109,7 @@
    <div class="scroll"><table id="ptable"><thead><tr><th><input type="checkbox" id="pall" aria-label="すべて選ぶ" checked></th><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th class="num">結果 mg/L</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
-   <div class="ch"><h2>運転後のチェックが未実施</h2><span class="mut">運転前のチェック後、22時までに運転後のチェックがないもの（過去30日）</span></div>
+   <div class="ch"><h2>運転後のチェックが未実施</h2><span class="mut">過去30日</span></div>
    <div class="list" id="missing"></div>
   </div>
  </section>
@@ -156,15 +156,15 @@
  </section>
 
  <section id="v-insights" class="view" hidden>
-  <div class="title"><div><h1>分析</h1><details class="tip"><summary aria-label="説明"></summary><p>過去30日間の実績です。技術者ごとに集計しているため、日によって乗る車両が変わっても数字は本人に集計されます。</p></details></div></div>
+  <div class="title"><div><h1>分析</h1><details class="tip"><summary aria-label="説明"></summary><p>過去30日間の実績です。技術者ごとに集計しているため、日によって乗る車両が変わっても数字は本人に集計されます。時間内到着率は約束の訪問時間帯内に到着した割合、初回完了率は再訪問なしで完了した修理の割合です。</p></details></div></div>
   <div class="kp" id="skpis"></div>
   <div class="ins">
    <div class="card">
-    <div class="ch"><h2>技術者別の実績（30日間）</h2><span class="mut">作業時間 / 移動時間</span></div>
-    <div class="scroll"><table id="svtable"><thead><tr><th>技術者</th><th class="num">作業</th><th>作業・移動</th><th class="num">平均作業時間</th><th class="num">初回完了率</th><th class="num">時間内到着率</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
+    <div class="ch"><h2>技術者別の実績（30日間）</h2></div>
+    <div class="scroll"><table id="svtable" class="stack"><thead><tr><th>技術者</th><th class="num">作業</th><th>作業・移動</th><th class="num">平均作業時間</th><th class="num">初回完了率</th><th class="num">時間内到着率</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
    </div>
    <div class="card">
-    <div class="ch"><h2>故障の多い現場</h2><span class="mut">30日間で修理2回以上・入れ替え提案の候補</span></div>
+    <div class="ch"><h2>故障の多い現場</h2><span class="mut">30日間・修理2回以上</span></div>
     <div class="list" id="repeat"></div>
    </div>
   </div>
@@ -186,7 +186,7 @@
    </div>
    <div class="card mapwrap small"><div id="smap" role="img" aria-label="停車場所"></div></div>
   </div>
-  <div class="scroll"><table id="itable"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">訪問/時間</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
+  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">訪問/時間</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
 
  <section id="v-records" class="view" hidden>
@@ -288,7 +288,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=23"></script>
 <script src="demo/demo-mode.js?v=19"></script>
-<script src="applemap.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="applemap.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

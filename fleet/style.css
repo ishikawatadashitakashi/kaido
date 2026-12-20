@@ -480,8 +480,8 @@ body{min-height:100vh;min-height:100dvh}
 .rowmenu summary::-webkit-details-marker{display:none}
 .rowmenu summary:hover,.rowmenu details[open] summary{background:var(--active);color:var(--text)}
 .rowmenu button{position:absolute;right:0;top:calc(100% + 4px);z-index:10;white-space:nowrap;padding:8px 14px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);font:inherit;cursor:pointer}
-#kmchart .bar{fill:var(--muted);opacity:.55}
-#kmchart .bar.now{fill:var(--accent);opacity:1}
+#kmchart .kb{fill:var(--control)}
+#kmchart .kb.now{fill:var(--accent)}
 /* Numbers line up: tabular figures, right-aligned, also in the stacked phone tables. */
 td.num,th.num,.num{font-variant-numeric:tabular-nums;text-align:right}
 @media(max-width:820px){
@@ -489,4 +489,41 @@ td.num,th.num,.num{font-variant-numeric:tabular-nums;text-align:right}
   #gantt{padding:4px 16px 12px}
   .g-van{padding-left:0}
   .view{padding:16px}
+}
+
+/* Round 15 */
+/* Mid widths: the 作業 detail and map stack under the plan (the 今日 two-column rule is for 今日 only). */
+@media (max-width:1149px){ .jobs .side{order:0;grid-template-columns:minmax(0,1fr)} }
+.g-row{grid-template-columns:140px minmax(480px,1fr)}
+/* Date fields sit on the same line as text fields in a form row. */
+label .jdate{margin-top:6px}
+/* Panels side by side keep their own height: no empty stretch under a short list. */
+.ins{align-items:start}
+/* Bars in tables: one ink, the highest value is the one highlight. */
+.kps i{background:var(--control)}
+.kps i.hi{background:var(--accent)}
+.tbar i:not(.mv){background:var(--text)}
+#kmchart{padding:0 16px}
+#kmchart svg{height:auto}
+.more{margin:8px 16px 16px}
+@media(max-width:820px){
+  .view{padding:16px}
+  .jobs .side .jm{height:300px}
+  .neart.stack td{padding-inline-start:8em!important;padding-inline-end:16px}
+  .neart.stack tr{padding-inline:16px}
+  .neart.stack td.act{text-align:left}
+  .neart.stack td.act::before{content:none}
+  .stack td small{display:inline;margin-left:4px}
+  #svtable td:nth-child(3),#itable td:nth-child(8){display:none}
+}
+@media(max-width:820px){
+  .stack td.num::before{text-align:left}
+  .stack td:first-child{padding-inline-start:0!important}
+  .stack td:first-child::before{content:none}
+}
+@media(max-width:820px){ .card .stack tr{padding-inline:16px} }
+@media(max-width:820px){
+  .neart.stack td{border-bottom:0}
+  .neart.stack td.act{padding-inline-start:0!important;padding-top:8px}
+  .neart.stack td.act .btn{width:100%;justify-content:center;min-height:36px}
 }

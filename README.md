@@ -2,7 +2,7 @@
 
 Website for **Kaido**, the iPhone app that logs every drive and maps every road you've driven, car by car.
 
-Live at https://taikiish.github.io/kaido/
+Live at https://ishikawatadashitakashi.github.io/kaido/
 
 | Page | File |
 | --- | --- |
