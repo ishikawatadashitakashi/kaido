@@ -541,6 +541,7 @@ function alertErr(err) { $("demo-note").hidden = false; $("demo-note").textConte
 // ---------- routing ----------
 let pmap = null, smap = null, plans = [];
 function miniMap(id) {
+  if (window.AppleMap?.available()) return AppleMap.compat($(id), { center: depot });
   if (!window.maplibregl) return null;
   const m = new maplibregl.Map({ container: id, center: depot, zoom: 12.6, attributionControl: { compact: true },
     style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
@@ -555,7 +556,7 @@ function miniMap(id) {
 }
 const whenReady = (m, f) => m && (m._ready ? f() : m.once("kfready", f));
 function put(m, id, data, layer) { if (m.getSource(id)) m.getSource(id).setData(data); else { m.addSource(id, { type: "geojson", data }); m.addLayer({ id, source: id, ...layer }); } }
-const fitTo = (m, coords, pad = 40) => { if (coords.length < 2) return; const b = coords.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(coords[0], coords[0])); m.fitBounds(b, { padding: pad, duration: 0, maxZoom: 15 }); };
+const fitTo = (m, coords, pad = 40) => { if (coords.length < 2) return; if (m._apple) return m.fit(coords); const b = coords.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(coords[0], coords[0])); m.fitBounds(b, { padding: pad, duration: 0, maxZoom: 15 }); };
 async function showPlan(i) {
   const p = plans[i]; if (!p) return;
   document.querySelectorAll("#sugg button").forEach((b, k) => b.classList.toggle("on", k === i));
