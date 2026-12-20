@@ -1,7 +1,8 @@
 -- Round 23: 乗り換え (switching from another service). Managers bring their vans, and their customers'
 -- sites with machines, in from a CSV (from Excel or the old service's export). The browser reads the file,
 -- finds each address on the map (国土地理院 address search, free) and sends the rows here.
--- Running the same file again updates rows instead of making copies. Safe to run more than once.
+-- Running the same file again updates rows instead of making copies. The page sends 250 rows per call.
+-- Text is cut to: name 100, plate 20, model/serial/code 50, address 200, note 500. Safe to run more than once.
 
 -- Vans: matched by 車両名 within the company.
 create or replace function import_vehicles(p_rows jsonb) returns jsonb
@@ -16,16 +17,16 @@ begin
   for x in select e from jsonb_array_elements(p_rows) t(e) loop
     if coalesce(trim(x->>'name'), '') = '' then continue; end if;
     begin  -- one bad cell (an impossible date, say) skips that row only
-    select id into vid from vehicles where company_id = co and name = trim(x->>'name');
+    select id into vid from vehicles where company_id = co and name = left(trim(x->>'name'), 100);
     if vid is null then
       insert into vehicles (company_id, office_id, name, plate, model, shaken_due, periodic_inspection_due, insurance_due, ink)
-      values (co, off, trim(x->>'name'), nullif(trim(x->>'plate'), ''), nullif(trim(x->>'model'), ''),
+      values (co, off, left(trim(x->>'name'), 100), nullif(left(trim(x->>'plate'), 20), ''), nullif(left(trim(x->>'model'), 50), ''),
               (nullif(x->>'shaken', ''))::date, (nullif(x->>'periodic', ''))::date, (nullif(x->>'insurance', ''))::date,
               inks[(k % 12) + 1]);
       k := k + 1; n_new := n_new + 1;
     else
       -- Only fill what the file has; an empty cell never wipes a date already entered.
-      update vehicles set plate = coalesce(nullif(trim(x->>'plate'), ''), plate), model = coalesce(nullif(trim(x->>'model'), ''), model),
+      update vehicles set plate = coalesce(nullif(left(trim(x->>'plate'), 20), ''), plate), model = coalesce(nullif(left(trim(x->>'model'), 50), ''), model),
              shaken_due = coalesce((nullif(x->>'shaken', ''))::date, shaken_due),
              periodic_inspection_due = coalesce((nullif(x->>'periodic', ''))::date, periodic_inspection_due),
              insurance_due = coalesce((nullif(x->>'insurance', ''))::date, insurance_due)
@@ -64,24 +65,24 @@ begin
     pos := st_setsrid(st_makepoint(lng, lat), 4326)::geography;
     lid := null; st := null; eq := 0;
     if coalesce(trim(x->>'code'), '') <> '' then
-      select id into lid from locations where company_id = co and external_id = trim(x->>'code');
+      select id into lid from locations where company_id = co and external_id = left(trim(x->>'code'), 50);
     end if;
     if lid is null then
-      select id into lid from locations where company_id = co and name = trim(x->>'name')
-         and coalesce(address, '') = coalesce(trim(x->>'address'), '') limit 1;
+      select id into lid from locations where company_id = co and name = left(trim(x->>'name'), 100)
+         and coalesce(address, '') = coalesce(left(trim(x->>'address'), 200), '') limit 1;
     end if;
     if lid is null then
       insert into locations (company_id, office_id, name, external_id, position, radius_m, kind, customer, address, phone, open_hours, access_note, inspect_months)
-      values (co, off, left(trim(x->>'name'), 100), nullif(left(trim(x->>'code'), 50), ''), pos, 80, nullif(trim(x->>'kind'), ''), nullif(trim(x->>'customer'), ''),
+      values (co, off, left(trim(x->>'name'), 100), nullif(left(trim(x->>'code'), 50), ''), pos, 80, nullif(left(trim(x->>'kind'), 30), ''), nullif(left(trim(x->>'customer'), 100), ''),
               nullif(left(trim(x->>'address'), 200), ''), nullif(left(trim(x->>'phone'), 30), ''), nullif(left(trim(x->>'hours'), 100), ''), nullif(left(trim(x->>'note'), 500), ''),
               least(24, greatest(1, coalesce((nullif(x->>'months', ''))::int, 3))))
       returning id into lid;
       st := 'new';
     elsif not lid = any(seen) then
       update locations set name = left(trim(x->>'name'), 100), position = pos,
-             external_id = coalesce(nullif(trim(x->>'code'), ''), external_id), kind = coalesce(nullif(trim(x->>'kind'), ''), kind),
-             customer = coalesce(nullif(trim(x->>'customer'), ''), customer), address = coalesce(nullif(left(trim(x->>'address'), 200), ''), address),
-             phone = coalesce(nullif(trim(x->>'phone'), ''), phone), open_hours = coalesce(nullif(trim(x->>'hours'), ''), open_hours),
+             external_id = coalesce(nullif(left(trim(x->>'code'), 50), ''), external_id), kind = coalesce(nullif(left(trim(x->>'kind'), 30), ''), kind),
+             customer = coalesce(nullif(left(trim(x->>'customer'), 100), ''), customer), address = coalesce(nullif(left(trim(x->>'address'), 200), ''), address),
+             phone = coalesce(nullif(left(trim(x->>'phone'), 30), ''), phone), open_hours = coalesce(nullif(left(trim(x->>'hours'), 100), ''), open_hours),
              access_note = coalesce(nullif(left(trim(x->>'note'), 500), ''), access_note),
              inspect_months = least(24, greatest(1, coalesce((nullif(x->>'months', ''))::int, inspect_months)))
        where id = lid;
@@ -89,10 +90,10 @@ begin
     end if;
     if coalesce(trim(x->>'eq_kind'), '') <> '' and not exists (
          select 1 from equipment e where e.location_id = lid and (
-           (coalesce(trim(x->>'serial'), '') <> '' and e.serial = trim(x->>'serial'))
-           or (coalesce(trim(x->>'serial'), '') = '' and e.kind = trim(x->>'eq_kind') and coalesce(e.model, '') = coalesce(trim(x->>'model'), '')))) then
+           (coalesce(trim(x->>'serial'), '') <> '' and e.serial = left(trim(x->>'serial'), 50))
+           or (coalesce(trim(x->>'serial'), '') = '' and e.kind = left(trim(x->>'eq_kind'), 50) and coalesce(e.model, '') = coalesce(left(trim(x->>'model'), 50), '')))) then
       insert into equipment (company_id, location_id, kind, model, serial, installed_on)
-      values (co, lid, trim(x->>'eq_kind'), nullif(trim(x->>'model'), ''), nullif(trim(x->>'serial'), ''), (nullif(x->>'installed', ''))::date);
+      values (co, lid, left(trim(x->>'eq_kind'), 50), nullif(left(trim(x->>'model'), 50), ''), nullif(left(trim(x->>'serial'), 50), ''), (nullif(x->>'installed', ''))::date);
       eq := 1;
     end if;
     -- Counted only once the whole row is saved (a failed row's changes are rolled back, these would not be).

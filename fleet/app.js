@@ -20,6 +20,9 @@ let WIN = 30; // 確認までの目安（分）: the company setting from check_
 const isToday = () => day === localDay();
 const vanNo = n => parseInt(String(n).replace(/\D/g, ""), 10) || 1e9;
 const byVan = (a, b) => vanNo(a.name ?? a.vehicle) - vanNo(b.name ?? b.vehicle);
+// Every CSV the dashboard writes goes through this: text that Excel would run as a formula
+// (= + - @ tab CR at the start) gets a leading ' ; plain numbers stay numbers.
+const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const daysTo = s => Math.round((new Date(s + "T00:00:00+09:00") - new Date(localDay() + "T00:00:00+09:00")) / 864e5);
 
 // ---------- data ----------
@@ -407,8 +410,7 @@ $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
 $("csv").addEventListener("click", async () => {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
-  // Text that Excel would run as a formula (= + - @ tab CR at the start) gets a leading ' ; plain numbers stay numbers.
-  const q = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const q = csvCell;
   const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
   // A real file with a UTF-8 BOM and CRLF line ends, so Excel on Windows opens the Japanese text correctly.
   const url = URL.createObjectURL(new Blob(["\uFEFF" + csv.replace(/\r?\n/g, "\r\n")], { type: "text/csv;charset=utf-8" }));
@@ -1148,15 +1150,18 @@ else {
     const buf = await file.arrayBuffer();
     try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { return new TextDecoder("shift_jis").decode(buf); }
   }
+  const cache = {};   // kept while the page is open, so choosing the file again doesn't look addresses up twice
+  let busy = false;
   async function geocode(list, done) {
-    const cache = {}; let n = 0;
+    let n = 0; busy = true; list = list.filter(a => !(a in cache));
     // One request at a time, about 10 a second, to be polite to the free public service. Only the address is sent.
     // A hit whose title stops before the house number is marked rough (町名まで).
     for (const a of list) {
       try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
-        cache[a] = j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[一二三四五六七八九十]+丁目/, "")) } : null; } catch { cache[a] = null; }
+        cache[a] = j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[0-9０-９一二三四五六七八九十]+丁目/, "")) } : null; } catch { /* not cached: tried again next time */ }
       done(++n, list.length); await new Promise(r => setTimeout(r, 100));
     }
+    busy = false;
     return cache;
   }
   const show = (html, msg) => { el("imprev").innerHTML = html; el("immsg").textContent = msg || ""; };
@@ -1165,9 +1170,11 @@ else {
     mode = b.dataset.im; rows = []; el("imform").reset(); el("imgo").disabled = true; show("");
     el("imtitle").textContent = IM[mode].title; el("imhelp").textContent = IM[mode].help; el("imdlg").showModal();
   });
+  // Closing mid-lookup would throw away minutes of work: ask first (Esc and 閉じる both come here).
+  el("imdlg").addEventListener("cancel", e => { if (busy && !confirm("住所の位置を調べている途中です。閉じますか？（調べ終えた住所は覚えています）")) e.preventDefault(); });
+  el("imdlg").querySelector("[data-close]").addEventListener("click", e => { if (busy && !confirm("住所の位置を調べている途中です。閉じますか？（調べ終えた住所は覚えています）")) e.stopImmediatePropagation(); }, true);
   el("imtpl").onclick = () => {
-    const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-    const url = URL.createObjectURL(new Blob(["\uFEFF" + IM[mode].sample.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + IM[mode].sample.map(r => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     Object.assign(document.createElement("a"), { href: url, download: mode === "sites" ? "import-sites-sample.csv" : "import-vehicles-sample.csv" }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -1212,7 +1219,15 @@ else {
     e.preventDefault(); if (!rows.length) return;
     el("imgo").disabled = true; el("immsg").textContent = "取り込んでいます…";
     try {
-      const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => { const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: rows }); if (error) throw error; return data; })();
+      const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => {
+        // 250 rows per call, so a long list never runs into the server's time limit; counts are added up.
+        const tot = { new: 0, updated: 0, equipment: 0, skipped: [] };
+        for (let i = 0; i < rows.length; i += 250) {
+          el("immsg").textContent = `取り込んでいます… ${Math.min(i + 250, rows.length)} / ${rows.length}行`;
+          const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: rows.slice(i, i + 250) }); if (error) throw error;
+          tot.new += data.new || 0; tot.updated += data.updated || 0; tot.equipment += data.equipment || 0; tot.skipped.push(...(data.skipped || []));
+        }
+        return tot; })();
       const sk = r.skipped || [];
       el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}${sk.length ? `　取り込めなかった行 ${sk.length}行：${sk.slice(0, 3).map(x => `${x.row}行目（${x.reason}）`).join("、")}${sk.length > 3 ? " ほか" : ""}` : ""}`;
       rows = []; siteList = []; if (!demo) route();
