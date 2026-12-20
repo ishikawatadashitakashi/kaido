@@ -127,7 +127,7 @@ tr.click.sel td{background:var(--active)}
 .strip .now{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--muted);opacity:.5}
 
 /* Other views */
-.form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:16px;align-items:end;padding:16px;margin-bottom:var(--gap)}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;align-items:end;padding:16px;margin-bottom:var(--gap)}
 .toolbar{display:flex;gap:16px;align-items:end;margin-bottom:16px}
 .toolbar label{width:180px}
 .invite{display:flex;justify-content:space-between;align-items:center;padding:16px;margin-bottom:var(--gap);max-width:560px}
@@ -212,3 +212,4 @@ select{font-family:inherit;font-size:14px;background:var(--sheet);color:var(--te
 details.more{margin:0 0 16px}details.more summary{cursor:pointer;color:var(--muted);font-size:13px;margin-bottom:8px}
 #iform .code{grid-column:1/-1;margin:0;font-size:28px;font-weight:600;letter-spacing:.12em}
 .pill.hol{background:var(--raised);color:var(--muted)}
+.form>.btn{justify-self:start;min-width:96px}
