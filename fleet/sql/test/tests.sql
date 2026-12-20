@@ -399,15 +399,32 @@ select pg_temp.run(format('update drives set distance_m = 99999 where id = %L', 
 select pg_temp.run(format('update drives set ended_at = now() where id = %L', :'driveold'));
 select pg_temp.ok('phone: points inside the drive time save', not pg_temp.fails(format(
   'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''1 minute'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveb')));
-select pg_temp.ok('phone: points outside the drive time refused', pg_temp.fails(format(
+select pg_temp.ok('phone: a stray point is dropped, not an error', not pg_temp.fails(format(
   'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''30 days'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveb')));
+select pg_temp.ok('phone: a batch with one stale fix still saves the rest', pg_temp.run(format(
+  'insert into drive_points (drive_id, t, position) values (%L, (select started_at from drives where id = %L) - interval ''10 minutes'', ''SRID=4326;POINT(139.7 35.6)''), (%L, now() - interval ''2 minutes'', ''SRID=4326;POINT(139.71 35.6)''), (%L, now() - interval ''3 minutes'', ''SRID=4326;POINT(139.72 35.6)'')',
+  :'driveb', :'driveb', :'driveb', :'driveb')) = 'ok');
 select pg_temp.ok('phone: late points within 3 days save', not pg_temp.fails(format(
   'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''49 hours'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold')));
-select pg_temp.ok('phone: points for a drive ended 4 days ago refused', pg_temp.fails(format(
+select pg_temp.ok('phone: points for a drive ended 4 days ago still save (7-day grace)', not pg_temp.fails(format(
   'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''99 hours'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold4')));
+select pg_temp.ok('phone: far-future end time refused', pg_temp.fails(format('update drives set ended_at = now() + interval ''1 year'' where id = %L', :'driveb')));
+select pg_temp.ok('phone: end before start refused', pg_temp.fails(format('update drives set ended_at = started_at - interval ''1 hour'' where id = %L', :'driveb')));
+select pg_temp.ok('phone: ending someone else''s drive changes nothing', pg_temp.run(format('update drives set ended_at = now() where id = %L', :'drivef')) = 'ok');
 reset role;
 select pg_temp.ok('phone: daily report cannot move to company C van', (select count(*) from daily_reports where driver_id = :B and vehicle_id = :'vanc') = 0);
 select pg_temp.ok('phone: distance cannot be rewritten', (select distance_m from drives where id = :'driveb') <> 99999);
+select pg_temp.ok('phone: other driver''s drive still open', (select ended_at is null from drives where id = :'drivef'));
+select pg_temp.ok('phone: stale fix and stray point dropped and counted', (select points_dropped from drives where id = :'driveb') = 2);
+select pg_temp.ok('phone: the 2 good points of the batch saved', (select count(*) from drive_points where drive_id = :'driveb' and t > now() - interval '5 minutes') >= 2);
+set fleet.seeding = 'on';
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at) values (:'coa', :'vana', :B, now() - interval '9 days', now() - interval '8 days') returning id as driveold8 \gset
+set fleet.seeding = 'off';
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.run(format('insert into drive_points (drive_id, t, position) values (%L, now() - interval ''8 days 1 hour'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold8'));
+reset role;
+select pg_temp.ok('phone: points for a drive ended 8 days ago dropped', (select count(*) from drive_points where drive_id = :'driveold8') = 0
+                                                                   and (select points_dropped from drives where id = :'driveold8') = 1);
 select pg_temp.ok('phone: drive ended 2 days ago cannot be changed', (select ended_at < now() - interval '47 hours' from drives where id = :'driveold'));
 
 -- ================= result =================

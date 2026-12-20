@@ -51,12 +51,46 @@ drop policy if exists own_update on drives;
 create policy own_update on drives for update
   using (driver_id = auth.uid() and (ended_at is null or ended_at > now() - interval '1 day'))
   with check (driver_id = auth.uid());
+-- The end time must be a real one: after the start and not in the future (10 minutes for phone clocks).
+-- Otherwise a far-future end would keep the drive open for edits and points.
+create or replace function drives_end_sane() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.ended_at is distinct from old.ended_at and new.ended_at is not null
+     and (new.ended_at < new.started_at or new.ended_at > now() + interval '10 minutes') then
+    raise exception '終了時刻が正しくありません' using errcode = '22007';
+  end if;
+  return new;
+end $$;
+drop trigger if exists drives_end_sane on drives;
+create trigger drives_end_sane before update of ended_at on drives for each row execute function drives_end_sane();
 
--- ---------- drive_points: only inside the drive's own time, and not for long-finished drives ----------
--- 3 days of grace so a phone that was offline can still send its Outbox.
+-- ---------- drive_points ----------
+-- The policy checks ownership only. Timing is handled row by row in a trigger that drops a stray point
+-- instead of failing: one point with a stale timestamp (a cached first GPS fix) must never make the
+-- server refuse a whole batch and lose the drive. Dropped points are counted on the drive.
+alter table drives add column if not exists points_dropped int not null default 0;
 drop policy if exists pts_insert on drive_points;
 create policy pts_insert on drive_points for insert with check (exists (
-  select 1 from drives d where d.id = drive_points.drive_id and d.driver_id = auth.uid()
-     and (d.ended_at is null or d.ended_at > now() - interval '3 days')
-     and drive_points.t >= d.started_at - interval '5 minutes'
-     and drive_points.t <= coalesce(d.ended_at, now()) + interval '5 minutes'));
+  select 1 from drives d where d.id = drive_points.drive_id and d.driver_id = auth.uid()));
+
+create or replace function drive_points_window() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare d drives;
+begin
+  if current_setting('fleet.seeding', true) = 'on' then return new; end if;
+  select * into d from drives where id = new.drive_id;
+  -- Inside the drive's time: 5 minutes before the start, up to 30 minutes after its end or now
+  -- (phone clocks run a little fast). A drive that ended over 7 days ago takes no more points.
+  if new.t < d.started_at - interval '5 minutes'
+     or new.t > coalesce(d.ended_at, now()) + interval '30 minutes'
+     or new.t > now() + interval '30 minutes'
+     or (d.ended_at is not null and d.ended_at < now() - interval '7 days') then
+    update drives set points_dropped = points_dropped + 1 where id = d.id;
+    return null;
+  end if;
+  return new;
+end $$;
+revoke all on function drive_points_window() from public, anon, authenticated;
+drop trigger if exists drive_points_window on drive_points;
+create trigger drive_points_window before insert on drive_points for each row execute function drive_points_window();
