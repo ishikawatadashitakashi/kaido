@@ -31,6 +31,16 @@
   async function rpc(name, args) {
     if (name === "day_tracks") return { data: await tracks(args.p_day), error: null };
     const s = await snap, k = key(name, args);
+    // 手配 works in the demo: the van takes the job on screen (kept only until the page reloads)
+    if (name === "assign_job") {
+      const n = (s.rpc[key("nearby_vans", { p_job: args.p_job })] || []).find(x => x.vehicle_id === args.p_vehicle);
+      const list = Object.keys(s.rpc).filter(x => x.startsWith("day_jobs|")).map(x => s.rpc[x]).find(l => (l || []).some(j => j.id === args.p_job));
+      const j = list && list.find(j => j.id === args.p_job);
+      if (!n || !j) return { data: null, error: NO };
+      Object.assign(j, { vehicle_id: n.vehicle_id, vehicle: n.vehicle, ink: n.ink, driver: n.driver, status: "assigned", assigned_at: new Date().toISOString() });
+      if (j.kind === "emergency") j.window_start = n.eta;
+      return { data: { vehicle: n.vehicle, driver: n.driver }, error: null };
+    }
     if (k in s.rpc) return { data: clone(s.rpc[k]), error: null };
     if (name in READS) return { data: clone(READS[name]), error: null };
     return { data: null, error: NO };

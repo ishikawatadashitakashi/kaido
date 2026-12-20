@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=15" rel="stylesheet">
+<link href="style.css?v=16" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -21,8 +21,10 @@
  </a>
  <nav id="tabs" aria-label="画面">
   <a href="#today" data-v="today"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5 6 3l4 7 2-3 2 6.5"/></svg>今日</a>
+  <a href="#jobs" data-v="jobs"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 8h7M2 12.5h9M12 10.5l1.5 1.5 2-3"/></svg>作業<i class="badge" id="jobbadge" hidden></i></a>
   <a href="#roll" data-v="roll"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>点呼<i class="badge" id="rollbadge" hidden></i></a>
   <a href="#vehicles" data-v="vehicles"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11V5.5h8l2.5 2.5h2.5V11M4 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm8 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/></svg>車両</a>
+  <a href="#sites" data-v="sites"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 14V6l5.5-3.5L13.5 6v8M6 14v-4h4v4"/></svg>顧客</a>
   <a href="#insights" data-v="insights"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9m4 5V5m4 9V7m4 7V2"/></svg>分析</a>
   <a href="#records" data-v="records"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM6 8h4.5M6 11h4.5"/></svg>記録簿</a>
   <a href="#team" data-v="team"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.5 14c.4-2.6 2.2-4 4.5-4s4.1 1.4 4.5 4M11 3a2.3 2.3 0 0 1 0 4.4M12.5 10.3c1.2.5 1.9 1.7 2.1 3.2"/></svg>メンバー</a>
@@ -65,6 +67,33 @@
   </div>
  </section>
 
+ <section id="v-jobs" class="view" hidden>
+  <div class="title">
+   <div><h1 id="jtitle">作業と手配</h1><p id="jfinding" class="sub"></p></div>
+   <div class="dayrow"><button class="btn ghost icon" id="jprev" aria-label="前の日">‹</button><span class="daylbl" id="jdaytext"></span><button class="btn ghost icon" id="jnext" aria-label="次の日">›</button><button class="btn" id="jnew">作業を追加</button></div>
+  </div>
+  <div class="kp" id="jkpis"></div>
+  <div class="jobs">
+   <div class="card">
+    <div class="ch"><h2>車両ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れ</span></div>
+    <div class="scroll" id="gantt"></div>
+   </div>
+   <div class="side">
+    <div class="card" id="jdetail"><p class="empty">予定の枠を選ぶと、内容と手配がここに出ます。</p></div>
+    <div class="card mapwrap jm"><div id="jmap" role="img" aria-label="現場と近くの車両"></div></div>
+   </div>
+  </div>
+ </section>
+
+ <section id="v-sites" class="view" hidden>
+  <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
+   <label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label></div>
+  <div class="sites">
+   <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
+    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回</th><th class="num">修理 90日</th></tr></thead><tbody></tbody></table></div></div>
+   <div class="card" id="sdetail"><p class="empty">現場を選ぶと、機器の台帳と訪問の履歴が出ます。</p></div>
+  </div>
+ </section>
  <section id="v-roll" class="view" hidden>
   <div class="title"><div><h1>点呼の確認</h1><p class="sub">アルコールチェックは、安全運転管理者（または副管理者・補助者）が一件ずつ確認して記録します。</p></div></div>
   <div class="card">
@@ -117,7 +146,18 @@
  </section>
 
  <section id="v-insights" class="view" hidden>
-  <div class="title"><div><h1>分析</h1><p class="sub">過去30日の車両ごとの数字です。データがたまるほど、ルートの提案が正確になります。</p></div></div>
+  <div class="title"><div><h1>分析</h1><p class="sub">過去30日の数字です。データがたまるほど、手配とルートの提案が正確になります。</p></div></div>
+  <div class="kp" id="skpis"></div>
+  <div class="ins">
+   <div class="card">
+    <div class="ch"><h2>技術者ごとの30日</h2><span class="mut">現場 / 移動の時間</span></div>
+    <div class="scroll"><table id="svtable"><thead><tr><th>車両</th><th class="num">作業</th><th>現場と移動</th><th class="num">時間どおり</th></tr></thead><tbody></tbody></table></div>
+   </div>
+   <div class="card">
+    <div class="ch"><h2>故障がくり返す現場</h2><span class="mut">30日で修理2回以上・入替の提案先</span></div>
+    <div class="list" id="repeat"></div>
+   </div>
+  </div>
   <div class="ins">
    <div class="card">
     <div class="ch"><h2>ルートの提案</h2><span class="mut">同じ訪問先を、道路上で一番短い順番に並べ替えた場合</span></div>
@@ -180,6 +220,19 @@
  </form>
 </dialog>
 
+<dialog id="jobdlg">
+ <form method="dialog" id="jform">
+  <h3>作業を追加</h3>
+  <label>現場<input id="jsite" list="jsites" required placeholder="店名で探す" autocomplete="off"><datalist id="jsites"></datalist></label>
+  <div class="two"><label>種類<select id="jkind"><option value="emergency">緊急修理</option><option value="repair">修理</option><option value="inspection">定期点検</option><option value="delivery">部品納品</option><option value="install">設置</option><option value="cleaning">洗浄</option></select></label>
+  <label>機器<select id="jeq"><option value="">—</option></select></label></div>
+  <label>内容<input id="jdesc" required placeholder="例: 氷が出ない"></label>
+  <div class="two"><label>期限<select id="jprio"><option value="emergency">4時間以内（緊急）</option><option value="same_day">今日中</option><option value="next_day">翌営業日</option><option value="scheduled">日時を指定</option></select></label>
+  <label id="jwinl" hidden>訪問日時<input id="jwin" type="datetime-local"></label></div>
+  <p class="err" id="jerr"></p>
+  <div class="row"><button type="button" class="btn ghost" id="jcancel">やめる</button><button class="btn">追加して手配へ</button></div>
+ </form>
+</dialog>
 <dialog id="confirm">
  <form method="dialog" id="cform">
   <h2 id="ctitle">確認</h2>
@@ -225,6 +278,6 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=15"></script>
 <script src="demo/demo-mode.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

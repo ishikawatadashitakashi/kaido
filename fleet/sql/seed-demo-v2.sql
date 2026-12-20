@@ -16,7 +16,7 @@ begin
       and not exists (select 1 from drives d where d.driver_id = m.user_id);
     delete from members m where m.company_id = co and m.display_name = '高橋 誠（サンプル）'
       and not exists (select 1 from auth.users u where u.id = m.user_id);
-    delete from locations where company_id = co and (name like '%丁目 自販機%' or name ~ '^S-[0-9]{3} ');
+    delete from locations where company_id = co and (name like '%丁目 自販機%' or name ~ '^S-[0-9]{3} ' or external_id ~ '^C-[0-9]{4}$');
     return 'done';
   end if;
   -- drives go in small batches (each takes its GPS points with it) so no call runs long
@@ -197,7 +197,7 @@ begin
     insert into daily_reports (company_id, vehicle_id, driver_id, day, out_at, back_at, distance_m, stop_count, odometer_start_km, odometer_end_km, note, submitted_at)
     values (co, van, drv, day0 - d, base + make_interval(secs => (p0->>0)::int), base + make_interval(secs => (r->>'back')::int),
             (r->>'meters')::numeric, nstops, round((r->>'odo_end')::numeric - (r->>'meters')::numeric / 1000), (r->>'odo_end')::numeric,
-            case when (v + d) % 9 = 0 then '補充完了。コイン詰まり1台、対応済み。' when (v + d) % 13 = 0 then '売切れ多め。次回は多めに積む。' end,
+            coalesce(r->>'note', case when (v + d) % 9 = 0 then '補充完了。コイン詰まり1台、対応済み。' when (v + d) % 13 = 0 then '売切れ多め。次回は多めに積む。' end),
             base + make_interval(secs => (r->>'post')::int) + interval '9 minutes')
     on conflict (driver_id, vehicle_id, day) do nothing;
     made := made + 1;
