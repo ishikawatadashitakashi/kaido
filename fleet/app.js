@@ -759,6 +759,13 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  async jobReport(id) {
+    if (demo) return { photos: [{ when: "before" }, { when: "before" }, { when: "after" }, { when: "after" }], signature_path: "demo", signed_by: "料理長 森", report_path: "demo" };
+    const { data, error } = await sb.from("jobs").select("photos, signature_path, signed_by, report_path").eq("id", id).single(); if (error) throw error; return data; },
+  async signed(paths) {
+    if (!paths.length) return {};
+    const { data } = await sb.storage.from("fleet-photos").createSignedUrls(paths, 600);
+    return Object.fromEntries((data || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])); },
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
@@ -852,9 +859,11 @@ async function showJob(id) {
         ${j.arrived_at ? t("到着", `${hm(j.arrived_at)}${j.kind === "emergency" ? `（受付から${dur(mins(j.created_at, j.arrived_at))}）` : ""}${j.finished_at ? `　完了 ${hm(j.finished_at)}・作業 ${dur(mins(j.arrived_at, j.finished_at))}` : ""}`) : ""}
         ${j.result_note ? t("報告", esc(j.result_note)) : ""}${j.parts ? t("部品", esc(j.parts)) : ""}
         ${j.access_note ? t("現場メモ", esc(j.access_note)) : ""}</dl>
+      <div id="jrep"></div>
       ${canAssign ? `<h3 class="railh">近い車両</h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
   };
   render(); jobMap(j);
+  if (["on_site", "done", "parts"].includes(j.status)) jobReport(j);
   if (!canAssign) return;
   try { near = await api.nearby(j.id); } catch (err) { $("near").innerHTML = `<p class="mut">検索できませんでした：${esc(err.message)}</p>`; return; }
   if (jsel !== id) return;
@@ -869,6 +878,21 @@ async function showJob(id) {
     : `<p class="mut">本日稼働中の車両はありません。</p>`;
   if (near.length) labelCells($("near").querySelector("table"));
   jobMap(j);
+}
+// 作業報告: the technician's before/after photos, the customer's signature and the PDF, straight from the van.
+// The office no longer waits for paper (「報告書のために事務所へ戻らなくていい」).
+async function jobReport(j) {
+  let r;
+  try { r = await api.jobReport(j.id); } catch { return; }
+  if (jsel !== j.id || !r) return;
+  const ph = r.photos || [];
+  if (!ph.length && !r.signature_path && !r.report_path) return;
+  const urls = !demo ? await api.signed([...ph.map(p => p.path), r.signature_path, r.report_path].filter(Boolean)) : {};
+  const tile = (p, label) => urls[p.path] ? `<a href="${esc(urls[p.path])}" target="_blank" rel="noopener"><img src="${esc(urls[p.path])}" alt="${label}" loading="lazy"></a>` : `<span class="ph">${label}</span>`;
+  const group = (when, label) => { const g = ph.filter(p => p.when === when); return g.length ? `<div><small>${label} ${g.length}枚</small><div class="phs">${g.map(p => tile(p, label)).join("")}</div></div>` : ""; };
+  $("jrep").innerHTML = `<h3 class="railh">作業報告</h3><div class="jrep">${group("before", "作業前")}${group("after", "作業後")}
+    ${r.signature_path ? `<div><small>確認のサイン${r.signed_by ? `・${esc(r.signed_by)}様` : ""}</small><div class="phs">${urls[r.signature_path] ? `<img class="sig" src="${esc(urls[r.signature_path])}" alt="サイン">` : `<span class="ph sig">サイン</span>`}</div></div>` : ""}</div>
+    ${r.report_path ? `<p>${urls[r.report_path] ? `<a class="btn ghost sm" href="${esc(urls[r.report_path])}" target="_blank" rel="noopener">作業報告書（PDF）を開く</a>` : `<span class="btn ghost sm" aria-disabled="true">作業報告書（PDF）</span>`}</p>` : ""}`;
 }
 $("gantt").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) showJob(b.dataset.j); });
 $("jdetail").addEventListener("click", async e => {

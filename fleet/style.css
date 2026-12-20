@@ -715,3 +715,11 @@ tr:hover .rowmenu summary{opacity:1}
 .g-van{overflow:hidden}.g-van small{font-size:12px;white-space:nowrap}
 .g-job,.g-job.on_site,.g-job.assigned{border-left-width:3px;border-radius:0 3px 3px 0}
 .lg,.lg.on{border-left-width:3px;border-radius:0 2px 2px 0}
+
+/* Round 19: 作業報告 in the 作業 detail (photos, signature, PDF) */
+.jrep{display:flex;flex-wrap:wrap;gap:16px;margin:4px 0 8px}
+.jrep small{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.phs{display:flex;gap:6px}
+.phs img,.phs .ph{width:64px;height:64px;border-radius:4px;border:1px solid var(--border);object-fit:cover;display:grid;place-items:center;background:var(--raised);color:var(--muted);font-size:11px}
+.phs .sig{width:120px;object-fit:contain;background:#fff}
+#jrep .jrep,#jrep p{margin-left:16px;margin-right:16px}#jrep p{margin-top:4px;margin-bottom:12px}
