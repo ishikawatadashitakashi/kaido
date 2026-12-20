@@ -66,6 +66,8 @@ const api0 = {
   async holidays() { const { data } = await sb.from("company_holidays").select("day, name").gte("day", localDay()).order("day").limit(40); return data || []; },
   async addHoliday(day, name) { const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("company_holidays").insert({ company_id: me.company_id, day, name }); if (error) throw error; },
   async delHoliday(day) { const { error } = await sb.from("company_holidays").delete().eq("day", day); if (error) throw error; },
+  async speedRule() { const { data, error } = await sb.rpc("speed_rule"); if (error) throw error; return data || { margin_kmh: 10, min_seconds: 10 }; },
+  async setSpeedRule(m, sec) { const { data, error } = await sb.rpc("set_speed_rule", { p_margin_kmh: m, p_min_seconds: sec }); if (error) throw error; return data; },
   async addJpHolidays() { const { data, error } = await sb.rpc("add_japan_holidays"); if (error) throw error; return data; },
   async incidents(from, to) { const { data } = await sb.rpc("incident_list", { p_from: from, p_to: to }); return data || []; },
   async reviewIncident(id, note) { const { error } = await sb.rpc("review_incident", { p_id: id, p_note: note }); if (error) throw error; },
@@ -103,7 +105,7 @@ function makeMap() {
       container: "map", center: depot, zoom: 13.4, attributionControl: { compact: true },
       style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {},
         layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-      localIdeographFontFamily: "'Hiragino Sans', 'IBM Plex Sans JP', 'Noto Sans JP', sans-serif"
+      localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif"
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), "bottom-left");
@@ -319,7 +321,7 @@ async function loadToday() {
 
 // ---------- other views ----------
 async function loadVehicles() {
-  loadDetectors(); loadHolidays();
+  loadDetectors(); loadHolidays(); loadSpeedRule();
   const vs = await api.vehicles();
   $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
   const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
@@ -448,6 +450,29 @@ $("rename").addEventListener("click", () => { $("nname").value = $("user").textC
 $("ncancel").addEventListener("click", () => $("namedlg").close());
 $("nform").addEventListener("submit", async e => { e.preventDefault();
   try { await api.setMyName($("nname").value.trim()); $("user").textContent = $("nname").value.trim(); $("avatar").textContent = $("nname").value.trim().slice(0, 1); $("namedlg").close(); if (location.hash === "#team") loadTeam(); } catch (err) { alertErr(err); } });
+// 速度超過のルール: how far over the limit, and for how long, counts as speeding for this company.
+function speedRuleText(m, sec) {
+  return `制限速度を <b>${m} km/h</b> 以上こえた状態が <b>${sec} 秒</b> 以上続いたら、速度超過として記録します。` +
+    `<br>例：制限 50 km/h の道なら、${50 + m} km/h 以上で ${sec} 秒走ると記録されます。`;
+}
+async function loadSpeedRule() {
+  try {
+    const r = await api.speedRule();
+    $("smargin").value = r.margin_kmh; $("ssec").value = r.min_seconds;
+    $("srule").innerHTML = speedRuleText(r.margin_kmh, r.min_seconds);
+  } catch (err) { $("srule").textContent = "ルールを読み込めませんでした。"; }
+}
+for (const id of ["smargin", "ssec"]) $(id).addEventListener("input", () => {
+  const m = +$("smargin").value, sec = +$("ssec").value;
+  if (Number.isFinite(m) && Number.isFinite(sec)) $("srule").innerHTML = speedRuleText(m, sec);
+});
+$("sform").addEventListener("submit", async e => {
+  e.preventDefault();
+  const b = e.target.querySelector("button"); b.disabled = true;
+  try { await api.setSpeedRule(+$("smargin").value, +$("ssec").value); b.textContent = "保存しました"; setTimeout(() => { b.textContent = "保存"; }, 1600); }
+  catch (err) { alertErr(err); } finally { b.disabled = false; }
+});
+
 async function loadHolidays() {
   const hs = await api.holidays();
   $("hlist").innerHTML = hs.map(h => `<div><div><b>${esc(h.name)}</b><p>${esc(new Date(h.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric", weekday: "short" }))}</p></div><button class="btn ghost" data-h="${esc(h.day)}">削除</button></div>`).join("")
@@ -490,7 +515,7 @@ function miniMap(id) {
   if (!window.maplibregl) return null;
   const m = new maplibregl.Map({ container: id, center: depot, zoom: 12.6, attributionControl: { compact: true },
     style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-    localIdeographFontFamily: "'Hiragino Sans', 'IBM Plex Sans JP', 'Noto Sans JP', sans-serif" });
+    localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif" });
   m.on("error", () => {});
   m.on("load", () => { try {
     m.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" });
