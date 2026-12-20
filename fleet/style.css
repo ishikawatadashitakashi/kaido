@@ -527,3 +527,6 @@ label .jdate{margin-top:6px}
   .neart.stack td.act{padding-inline-start:0!important;padding-top:8px}
   .neart.stack td.act .btn{width:100%;justify-content:center;min-height:36px}
 }
+/* Fixed rows: with the 体験モード banner hidden, the sheet used to fall into the banner's row and an empty stretch row
+   was added under it, so every page scrolled far past its content. */
+.bar{grid-row:1}.demo{grid-row:2}.sheet{grid-row:3;align-self:start}
