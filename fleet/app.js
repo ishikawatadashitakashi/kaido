@@ -297,7 +297,7 @@ function dueList() {
   return vans.flatMap(v => kinds.filter(k => v[k[0]] && daysTo(v[k[0]]) <= 30).map(k => ({ v, label: k[1], en: k[2], date: v[k[0]], n: daysTo(v[k[0]]) })))
     .concat(comp.filter(c => !c.due || daysTo(c.due) <= 30).map(c => ({ v: { name: c.name, ink: "var(--muted)" }, label: c.note, date: c.due, n: c.due ? daysTo(c.due) : 0, href: c.kind === "届出" || c.kind === "免許" ? "#team" : c.kind === "検知器" ? "#settings" : "#vehicles" })))
     // 記録簿の控え: last week (Mon-Sun) not saved yet. A company habit, shown until someone saves it.
-    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: exp.v.last_week_saved ? "先週分に後から届いた記録があります" : `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
+    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: exp.v.last_week_saved ? "先週分に後から届いた記録・訂正があります" : `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
     .sort((a, b) => a.n - b.n);
 }
 const pos = iso => Math.max(0, Math.min(100, (jstHour(new Date(iso)) - 6) / 16 * 100));
@@ -524,7 +524,7 @@ async function showLastExport() {
   try {
     const v = await getExp(), r = v?.recent?.[0];
     const srv = r && r.server_rows != null && r.server_rows !== r.rows ? `（サーバー ${r.server_rows}件）` : "";
-    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件${srv}）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : v.last_week_saved ? `・<b>先週分に後から届いた記録があります。保存し直してください</b>` : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
+    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件${srv}）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : v.last_week_saved ? `・<b>先週分に後から届いた記録・訂正があります。保存し直してください</b>` : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
   } catch { $("lastexp").textContent = ""; }
 }
 $("csvweek").addEventListener("click", async () => {

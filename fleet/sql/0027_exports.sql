@@ -16,6 +16,8 @@ create table if not exists record_exports (
   created_at  timestamptz not null default now(),
   check (period_to >= period_from and period_to - period_from <= 400)
 );
+-- Safe to run again: an earlier draft of this file had no server_rows column.
+alter table record_exports add column if not exists server_rows int not null default 0;
 create index if not exists record_exports_company on record_exports (company_id, period_to desc);
 alter table record_exports enable row level security;
 -- No policies: read and written only through the two functions below.
@@ -57,7 +59,13 @@ language sql stable security definer set search_path = public as $$
                              and not exists(select 1 from checks k where k.company_id = e.company_id
                                  and k.checked_at >= ((w.mon - 7)::timestamp at time zone 'Asia/Tokyo')
                                  and k.checked_at <  (w.mon::timestamp at time zone 'Asia/Tokyo')
-                                 and k.created_at > e.created_at)),
+                                 and k.created_at > e.created_at)
+                             -- nor a correction to one of last week's records made after it
+                             and not exists(select 1 from check_corrections x join checks k on k.id = x.check_id
+                                 where x.company_id = e.company_id
+                                 and k.checked_at >= ((w.mon - 7)::timestamp at time zone 'Asia/Tokyo')
+                                 and k.checked_at <  (w.mon::timestamp at time zone 'Asia/Tokyo')
+                                 and x.corrected_at > e.created_at)),
     'recent', coalesce((select jsonb_agg(x order by x.created_at desc) from (
         select period_from, period_to, rows, server_rows, by_name, created_at from record_exports
         where company_id = my_company() order by created_at desc limit 5) x), '[]'::jsonb)) end
