@@ -206,6 +206,18 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
   #board td.st{grid-column:1/-1;padding:6px 0!important}
   #board td.st .strip{width:100%}
   #board td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted)}
+  .ch{flex-wrap:wrap;gap:2px 10px}.ch h2{white-space:nowrap}
+  /* Phone 点呼: each check is a card with a full-width 確認する */
+  #ptable thead tr{display:flex;align-items:center;gap:8px;padding:0 12px}#ptable thead th{display:none}#ptable thead th:first-child{display:block;height:auto;padding:6px 0}
+  #ptable,#ptable tbody{display:block}
+  #ptable tbody tr{display:grid;grid-template-columns:28px 1fr auto;column-gap:8px;row-gap:2px;padding:12px;border-top:1px solid var(--rule)}
+  #ptable tbody td{height:auto;border:0;padding:0!important;white-space:normal;text-align:left}
+  #ptable td.pk{grid-row:1/4}
+  #ptable td.pv{grid-column:2;font-weight:600}#ptable td.pr{grid-column:3;grid-row:1;text-align:right;font-weight:600}
+  #ptable td.pd{grid-column:2}#ptable td.pt,#ptable td.pkind,#ptable td.pm{grid-column:2;display:inline;color:var(--muted);font-size:13px}
+  #ptable td.pa{grid-column:1/-1;margin-top:8px;display:flex;flex-direction:column;gap:6px}
+  #ptable td.pa .btn,#ptable td.pa .link{width:100%;justify-content:center;min-height:40px}
+  #ptable td.pa .link{border:1px solid var(--control);border-radius:var(--r-control);color:var(--text);font-size:14px;font-weight:500}
   .form{grid-template-columns:minmax(0,1fr)}
   .toolbar{flex-wrap:wrap}
   th,td{padding:0 10px}
@@ -287,3 +299,6 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 #kmchart line.grid{stroke:var(--rule);stroke-width:1;vector-effect:non-scaling-stroke}
 #kmchart text.gl{font-size:10px}
 #plegend{flex-wrap:wrap;max-width:calc(100% - 24px)}
+
+.ph{display:none}
+@media(max-width:820px){#ptable .ph{display:inline-flex}#ptable small.ph{display:inline}}

@@ -371,8 +371,8 @@ async function loadRoll() {
     openConfirm({ kind, ref_id: r.id, age_min: r.age_min, title: `${r.vehicle} ${r.driver} ${KIND[r.kind]}`, body: when(r.checked_at) }, kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "整備担当が確認し、運行可。"); };
   const fresh = pend.filter(r => !r.own && r.age_min <= 30).length;
   $("pendcount").textContent = pend.length ? `${pend.length}件・すべて 0.00 mg/L、体調・点検とも問題なし${fresh < pend.length ? `。30分を過ぎたものは1件ずつ確認` : ""}` : "";
-  $("ptable").tBodies[0].innerHTML = pend.map((r, i) => `<tr><td>${!r.own && r.age_min <= 30 ? `<input type="checkbox" data-p="${i}" checked aria-label="選ぶ">` : ""}</td><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}</td><td>${METH[r.method]}</td><td class="num">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
-    <td>${r.own ? `<span class="mut">自分のチェック</span>` : r.age_min > 30 ? `<button class="link" data-one="${i}">確認する</button>` : `<span class="mut">${r.age_min}分前</span>`}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">確認待ちはありません。</p></td></tr>`;
+  $("ptable").tBodies[0].innerHTML = pend.map((r, i) => `<tr><td class="pk">${!r.own && r.age_min <= 30 ? `<input type="checkbox" data-p="${i}" checked aria-label="選ぶ">` : ""}</td><td class="pt">${esc(when(r.checked_at))}</td><td class="pkind">${KIND[r.kind]}</td><td class="pd">${esc(r.driver)}</td><td class="pv"><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}</td><td class="pm">${METH[r.method]}</td><td class="num pr">${Number(r.alcohol_mg_per_l).toFixed(2)}<small class="ph"> mg/L</small></td>
+    <td class="pa">${r.own ? `<span class="mut">自分のチェック</span>` : r.age_min > 30 ? `<button class="link" data-one="${i}">確認する</button>` : `<span class="mut">${r.age_min}分前</span><button class="btn ghost ph" data-one="${i}">確認する</button>`}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">確認待ちはありません。</p></td></tr>`;
   $("pall").checked = true; $("pall").hidden = !fresh; $("pmethod").parentElement.hidden = $("confirmall").hidden = !fresh; syncConfirm();
   $("missing").innerHTML = miss.map(m => `<div><div><b>${esc(m.vehicle)}　${esc(m.driver)}</b><p>${md(m.day)}・乗車前 ${hm(m.pre_at)}、乗車後のチェックなし</p></div><span class="pill">未実施</span></div>`).join("") || `<p class="empty">ありません。</p>`;
 }
@@ -508,16 +508,17 @@ async function showPlan(i) {
   order.forEach((o, n) => { rank[o.i] = n + 1; });
   const moved = st.map((q, i) => ({ q, was: i + 1, now: rank[i] })).filter(x => Math.abs(x.now - x.was) >= 2);
   const pts = st.map((q, i) => ({ type: "Feature", properties: { n: String(rank[i]), m: Math.abs(rank[i] - (i + 1)) >= 2 ? 1 : 0 }, geometry: { type: "Point", coordinates: [q[0], q[1]] } }));
-  $("plegend").innerHTML = `<span><i class="dash"></i>実際 ${(p.actual_m / 1000).toFixed(1)} km</span><span><i style="background:${esc(p.ink)}"></i>提案 ${(p.best_m / 1000).toFixed(1)} km</span><span class="mut">数字は提案の訪問順</span>`
+  $("plegend").innerHTML = `<span><i class="dash"></i>実際 ${(p.actual_m / 1000).toFixed(1)} km</span><span><i style="background:${esc(p.ink)}"></i>提案 ${(p.best_m / 1000).toFixed(1)} km</span><span class="mut">番号は順番が変わる訪問先（提案の順）</span>`
     + (moved.length ? `<ul class="moves">${moved.slice(0, 3).map(x => `<li><b>${esc(x.q[2] || "訪問先")}</b>　${x.was}番目 → <b>${x.now}番目</b></li>`).join("")}${moved.length > 3 ? `<li class="mut">ほか ${moved.length - 3}件の順番が変わります</li>` : ""}</ul>` : "");
   whenReady(pmap, () => {
-    put(pmap, "actual", fc(actual), { type: "line", paint: { "line-color": M.rail, "line-width": 2.5, "line-dasharray": [2, 1.6] }, layout: { "line-join": "round" } });
-    put(pmap, "best", fc(best), { type: "line", paint: { "line-color": p.ink, "line-width": 3.5 }, layout: { "line-cap": "round", "line-join": "round" } });
+    // Suggested route underneath (wide, soft), the driven route on top as a thin dashed line
+    put(pmap, "best", fc(best), { type: "line", paint: { "line-color": p.ink, "line-width": 4, "line-opacity": 0.6 }, layout: { "line-cap": "round", "line-join": "round" } });
+    put(pmap, "actual", fc(actual), { type: "line", paint: { "line-color": dark ? "#d0d0d4" : "#3a3c3e", "line-width": 2, "line-dasharray": [2, 1.6] }, layout: { "line-join": "round" } });
     put(pmap, "pdepot", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]), { type: "circle", paint: { "circle-radius": 6, "circle-color": M.halo, "circle-stroke-color": M.depot, "circle-stroke-width": 2.5 } });
-    put(pmap, "pstops", fc(pts), { type: "circle", paint: { "circle-radius": 9, "circle-color": ["case", ["==", ["get", "m"], 1], p.ink, M.halo], "circle-stroke-color": p.ink, "circle-stroke-width": 1.5 } });
+    put(pmap, "pstops", fc(pts), { type: "circle", paint: { "circle-radius": ["case", ["==", ["get", "m"], 1], 9, 4], "circle-color": ["case", ["==", ["get", "m"], 1], p.ink, M.halo], "circle-stroke-color": p.ink, "circle-stroke-width": 1.5 } });
     // Numbers get their own source, so the dots still draw if the label font can't load
     if (!pmap.getSource("pnums")) pmap.addSource("pnums", { type: "geojson", data: fc(pts) }); else pmap.getSource("pnums").setData(fc(pts));
-    if (!pmap.getLayer("pnums")) pmap.addLayer({ id: "pnums", type: "symbol", source: "pnums", layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-allow-overlap": true },
+    if (!pmap.getLayer("pnums")) pmap.addLayer({ id: "pnums", type: "symbol", source: "pnums", filter: ["==", ["get", "m"], 1], layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-allow-overlap": true },
       paint: { "text-color": ["case", ["==", ["get", "m"], 1], "#ffffff", M.label] } });
     pmap.getSource("actual").setData(fc(actual)); pmap.getSource("best").setData(fc(best)); pmap.getSource("pstops").setData(fc(pts));
     pmap.getSource("pdepot").setData(fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]));
@@ -530,9 +531,9 @@ function kmChart(rows) {
   const days = [...new Set(rows.map(r => r.day))].sort(), vansIn = [...new Map(rows.map(r => [r.vehicle_id, r])).values()].sort(byVan);
   if (!days.length) { $("kmchart").innerHTML = `<p class="empty">まだ運行記録がありません。</p>`; return; }
   const tot = days.map(d => rows.filter(r => r.day === d).reduce((s, r) => s + +r.km, 0)), max = Math.max(...tot) || 1;
-  const W = 1000, H = 220, L = 8, B = 22, T = 10, bw = (W - L) / days.length;
+  const W = 1000, H = 220, L = 8, R = 60, B = 22, T = 10, bw = (W - L - R) / days.length;
   let g = "";
-  for (const f of [1 / 3, 2 / 3, 1]) { const y = H - B - f * (H - B - T); g += `<line x1="${L}" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/><text x="${W - 4}" y="${(y - 3).toFixed(1)}" text-anchor="end" class="gl">${Math.round(max * f)} km</text>`; }
+  for (const f of [1 / 3, 2 / 3, 1]) { const y = H - B - f * (H - B - T); g += `<line x1="${L}" x2="${W - R + 6}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/><text x="${W - 2}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="gl">${Math.round(max * f)} km</text>`; }
   days.forEach((d, i) => {
     let y = H - B; const part = d === localDay();
     for (const v of vansIn) { const r = rows.find(r => r.day === d && r.vehicle_id === v.vehicle_id); if (!r) continue; const h = (+r.km / max) * (H - B - T); y -= h;
