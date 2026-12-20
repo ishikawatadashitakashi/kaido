@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=38" rel="stylesheet">
+<link href="style.css?v=39" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -88,7 +88,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 
  <section id="v-sites" class="view" hidden>
   <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
-   <label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label></div>
+   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
     <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
@@ -130,7 +130,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </section>
 
  <section id="v-vehicles" class="view" hidden>
-  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><button class="btn" type="button" data-open="vdlg">車両を追加</button></div>
+  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" data-open="vdlg">車両を追加</button></div></div>
   <dialog id="vdlg"><form id="vform">
    <h2>車両を追加</h2>
    <label>車両名<input id="vname" placeholder="12号車" required></label>
@@ -326,6 +326,22 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </form>
 </dialog>
 
+<dialog id="imdlg"><form id="imform" class="imform">
+ <h2 id="imtitle">CSVから取り込む</h2>
+ <p class="mut" id="imhelp"></p>
+ <p><button class="link" type="button" id="imtpl">見本のCSVをダウンロード</button></p>
+ <label>ファイル<input id="imfile" type="file" accept=".csv,text/csv" required></label>
+ <div id="imprev"></div>
+ <p class="rule" id="immsg"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn" id="imgo" disabled>取り込む</button></div>
+</form></dialog>
+<dialog id="pwdlg"><form id="pwform">
+ <h2>新しいパスワード</h2>
+ <p class="mut">メールのリンクから開きました。新しいパスワードを決めてください。</p>
+ <label>新しいパスワード（8文字以上）<input type="password" id="pwnew" minlength="8" required autocomplete="new-password"></label>
+ <p id="pwerr" class="err"></p>
+ <div class="row end"><button class="btn">保存してログイン</button></div>
+</form></dialog>
 <dialog id="login">
  <form id="lform">
   <h2>Kaidō Fleet</h2>
@@ -339,6 +355,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   </div>
   <p id="lerr" class="err"></p>
   <button class="btn">ログイン</button>
+  <p><button class="link" type="button" id="lforgot">パスワードを忘れた方</button></p>
   <p class="legalnote"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a></p>
   <div class="trial"><p>アカウントがなくても、サンプル会社のデータですべての画面をお試しいただけます。</p><button type="button" class="btn ghost" id="ldemo">体験する</button></div>
  </form>
@@ -349,6 +366,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=40"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

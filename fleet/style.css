@@ -742,3 +742,8 @@ tr:hover .rowmenu summary{opacity:1}
   body.psite #sdetail table,body.psite #sdetail li{break-inside:avoid}
   @page{size:A4;margin:14mm}
 }
+
+/* CSV取り込み */
+.imform{max-width:640px}
+.imt{font-size:13px}.imt td,.imt th{white-space:nowrap}
+#imprev .wa{font-size:13px}

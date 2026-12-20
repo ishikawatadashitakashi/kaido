@@ -1051,6 +1051,20 @@ else {
   $("signout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
   sb.auth.getSession().then(({ data }) => data.session ? start() : $("login").showModal());
   $("ldemo").addEventListener("click", () => { sessionStorage.setItem("kfDemo", "1"); location.reload(); });
+  // パスワードを忘れた方: Supabase mails a link back to this page; opening it lets the person set a new one.
+  $("lforgot").addEventListener("click", async () => {
+    const email = $("lemail").value.trim();
+    if (!email) { $("lerr").textContent = "メールアドレスを入れてから押してください。"; $("lemail").focus(); return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    $("lerr").textContent = error ? error.message : "パスワードを決め直すためのメールを送りました。メールのリンクを開いてください。";
+  });
+  sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { $("login").open && $("login").close(); $("pwdlg").showModal(); } });
+  $("pwform").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $("pwnew").value });
+    if (error) { $("pwerr").textContent = error.message; return; }
+    $("pwdlg").close(); location.replace(location.pathname);
+  });
   $("lnew").addEventListener("change", e => { $("lnewf").hidden = !e.target.checked; });
   $("lform").addEventListener("submit", async e => {
     e.preventDefault();
@@ -1082,6 +1096,118 @@ else {
     try { const r = await api.setPin(document.getElementById("pin").value, document.getElementById("pinold").value);
       if (r && r !== "ok") { document.getElementById("pinrule").textContent = r === "locked" ? "ロック中のため変更できません。パスワードでログインし直してから設定してください。" : "今の暗証番号が違います。"; return; }
       e.target.reset(); show(); } catch (err) { alertErr(err); } });
+}
+
+// 乗り換え: vans, or customer sites with their machines, from a CSV (Excel or the old service's export).
+// Headers can be in any order and use common names; Shift_JIS files from Excel work too. Sites are placed
+// on the map from their address with the 国土地理院 address search (free, no key). Running the same file
+// twice updates rows instead of adding copies.
+{
+  const IM = {
+    vehicles: { title: "車両をCSVから取り込む", rpc: "import_vehicles",
+      help: "1行に1台。「車両名」は必須です。同じ車両名があれば、空でない項目だけ上書きします。",
+      cols: { name: ["車両名", "車両", "号車", "車番", "名称"], plate: ["ナンバー", "登録番号", "車両番号"], model: ["車種", "型式"],
+              shaken: ["車検", "車検満了日", "車検期限", "車検有効期限"], periodic: ["定期点検", "12か月点検", "法定点検", "点検期限"], insurance: ["保険", "保険満期", "保険期限", "任意保険満期"] },
+      sample: [["車両名", "ナンバー", "車種", "車検満了日", "定期点検", "保険満期"], ["12号車", "品川 480 あ 12-34", "ハイエース", "2027/03/31", "2026/09/30", "2027/04/01"]],
+      dates: ["shaken", "periodic", "insurance"], need: ["name"] },
+    sites: { title: "顧客と機器をCSVから取り込む", rpc: "import_sites",
+      help: "1行に機器1台（機器がない現場は1行）。「店名」と「住所」は必須です。住所から地図上の位置を調べます。同じ顧客コード（なければ店名と住所）の現場は上書きします。",
+      cols: { code: ["顧客コード", "コード", "現場コード", "得意先コード"], name: ["店名", "現場名", "顧客名称", "施設名", "得意先名", "名称"], kind: ["業種", "種類"],
+              customer: ["会社名", "顧客", "法人名", "チェーン"], address: ["住所", "所在地", "設置場所住所"], phone: ["電話", "電話番号", "TEL"],
+              hours: ["営業時間"], note: ["現場メモ", "備考", "メモ"], months: ["点検間隔", "点検周期", "点検間隔（月）"],
+              lat: ["緯度", "lat"], lng: ["経度", "lng", "lon"], eq_kind: ["機器", "機種", "機器名", "品名"], model: ["型式", "型番", "モデル"],
+              serial: ["製造番号", "シリアル", "機番", "S/N"], installed: ["設置日", "設置年月", "納入日"] },
+      sample: [["顧客コード", "店名", "業種", "住所", "電話", "営業時間", "現場メモ", "点検間隔", "機器", "型式", "製造番号", "設置日"],
+               ["C-0001", "らーめん 銀杏", "飲食店", "東京都品川区東大井5-18-11", "03-0000-0000", "11:00-22:00", "搬入口は裏手", "3", "製氷機", "IM-45", "A31860", "2019/06/01"]],
+      dates: ["installed"], need: ["name", "address"] } };
+  let mode = null, rows = [];
+  const el = id => document.getElementById(id);
+  const norm = h => String(h).replace(/^\uFEFF/, "").replace(/[\s　]/g, "").toLowerCase();
+  // CSV with quotes, commas and line breaks inside quotes.
+  function parse(t) {
+    const out = []; let row = [], f = "", q = false;
+    for (let i = 0; i < t.length; i++) { const c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); out.push(row); row = []; f = ""; }
+      else f += c; }
+    if (f !== "" || row.length) { row.push(f); out.push(row); }
+    return out.filter(r => r.some(c => c.trim() !== ""));
+  }
+  // 2027/3/31, 2027-03-31, 2027年3月31日, 2027/3 (first day), 令和9年3月31日 / R9.3.31
+  function date(s) {
+    s = String(s || "").trim().replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0)); if (!s) return "";
+    let m = /^(令和|R)\s*(\d+|元)[年.\/-](\d+)(?:[月.\/-](\d+))?/i.exec(s);
+    if (m) return iso(2018 + (m[2] === "元" ? 1 : +m[2]), +m[3], +(m[4] || 1));
+    m = /^(\d{4})[年.\/-](\d{1,2})(?:[月.\/-](\d{1,2}))?/.exec(s);
+    return m ? iso(+m[1], +m[2], +(m[3] || 1)) : null;
+  }
+  const iso = (y, mo, d) => { const t = new Date(Date.UTC(y, mo - 1, d)); return t.getUTCMonth() === mo - 1 ? t.toISOString().slice(0, 10) : null; };
+  async function read(file) {
+    const buf = await file.arrayBuffer();
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { return new TextDecoder("shift_jis").decode(buf); }
+  }
+  async function geocode(list, done) {
+    const cache = {}; let n = 0;
+    const one = async a => { try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
+      cache[a] = j && j[0] ? j[0].geometry.coordinates : null; } catch { cache[a] = null; } done(++n, list.length); };
+    const q = [...list]; await Promise.all([0, 1, 2, 3].map(async () => { while (q.length) await one(q.shift()); }));
+    return cache;
+  }
+  const show = (html, msg) => { el("imprev").innerHTML = html; el("immsg").textContent = msg || ""; };
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-im]"); if (!b) return;
+    mode = b.dataset.im; rows = []; el("imform").reset(); el("imgo").disabled = true; show("");
+    el("imtitle").textContent = IM[mode].title; el("imhelp").textContent = IM[mode].help; el("imdlg").showModal();
+  });
+  el("imtpl").onclick = () => {
+    const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + IM[mode].sample.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    Object.assign(document.createElement("a"), { href: url, download: mode === "sites" ? "import-sites-sample.csv" : "import-vehicles-sample.csv" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  el("imfile").onchange = async () => {
+    const f = el("imfile").files[0]; rows = []; el("imgo").disabled = true; if (!f) return show("");
+    const cfgI = IM[mode], t = parse(await read(f));
+    if (t.length < 2) return show("", "見出しの行と、1行以上のデータが必要です。");
+    const head = t[0].map(norm), idx = {};
+    for (const [k, names] of Object.entries(cfgI.cols)) { const i = head.findIndex(h => names.some(n => norm(n) === h)); if (i >= 0) idx[k] = i; }
+    const miss = cfgI.need.filter(k => !(k in idx) && !(k === "address" && "lat" in idx));
+    if (miss.length) return show("", `見出しに「${miss.map(k => cfgI.cols[k][0]).join("」「")}」が見つかりません。見本のCSVと同じ見出しにしてください。`);
+    const bad = [];
+    rows = t.slice(1).map((r, n) => { const o = {}; for (const k in idx) o[k] = (r[idx[k]] || "").trim();
+      for (const k of cfgI.dates) if (o[k] !== undefined) { const d = date(o[k]); if (d === null) { bad.push(`${n + 2}行目の${cfgI.cols[k][0]}「${o[k]}」`); o[k] = ""; } else o[k] = d; }
+      if (o.lat) { o.lat = parseFloat(o.lat); o.lng = parseFloat(o.lng); if (!isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      return o; }).filter(o => o.name);
+    let lost = [];
+    if (mode === "sites") {
+      const need = [...new Set(rows.filter(o => o.lat == null && o.address).map(o => o.address))];
+      if (need.length && !demo) {
+        el("immsg").textContent = `住所から地図上の位置を調べています… 0 / ${need.length}`;
+        const pos = await geocode(need, (i, n) => { el("immsg").textContent = `住所から地図上の位置を調べています… ${i} / ${n}`; });
+        rows.forEach(o => { if (o.lat == null && pos[o.address]) { o.lng = pos[o.address][0]; o.lat = pos[o.address][1]; } });
+      }
+      if (demo) rows.forEach(o => { if (o.lat == null) { o.lat = 35.6; o.lng = 139.7; } });
+      lost = rows.filter(o => o.lat == null); rows = rows.filter(o => o.lat != null);
+    }
+    const sites = mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : 0;
+    const keys = Object.keys(idx).filter(k => !["lat", "lng"].includes(k)).slice(0, 6);
+    show(`<p><b>${mode === "sites" ? `${sites}か所・${rows.length}行` : `${rows.length}台`}</b>を取り込みます。</p>
+      <div class="scroll"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
+      ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
+      ${bad.length ? `<p class="wa">読めない日付は空欄にします：${esc(bad.slice(0, 3).join("、"))}${bad.length > 3 ? " ほか" : ""}</p>` : ""}`);
+    el("imgo").disabled = !rows.length;
+  };
+  el("imform").addEventListener("submit", async e => {
+    e.preventDefault(); if (!rows.length) return;
+    el("imgo").disabled = true; el("immsg").textContent = "取り込んでいます…";
+    try {
+      const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => { const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: rows }); if (error) throw error; return data; })();
+      el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}`;
+      rows = []; siteList = []; if (!demo) route();
+    } catch (err) { el("immsg").textContent = "取り込めませんでした：" + err.message; el("imgo").disabled = false; }
+  });
 }
 }
 
