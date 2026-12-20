@@ -65,7 +65,7 @@ const api0 = {
   async addJpHolidays() { const { data, error } = await sb.rpc("add_japan_holidays"); if (error) throw error; return data; },
   async incidents(from, to) { const { data } = await sb.rpc("incident_list", { p_from: from, p_to: to }); return data || []; },
   async reviewIncident(id, note) { const { error } = await sb.rpc("review_incident", { p_id: id, p_note: note }); if (error) throw error; },
-  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status").order("display_name"); const R = { admin: 0, manager: 1, driver: 2 }; return (data || []).sort((a, b) => (a.active === false) - (b.active === false) || (R[a.role] ?? 3) - (R[b.role] ?? 3)); },
+  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status, location_consent_at").order("display_name"); const R = { admin: 0, manager: 1, driver: 2 }; return (data || []).sort((a, b) => (a.active === false) - (b.active === false) || (R[a.role] ?? 3) - (R[b.role] ?? 3)); },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
     const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#8B5CF6", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
@@ -378,6 +378,7 @@ async function loadTeam() {
   const loc = { when_in_use: "位置情報「使用中のみ」", denied: "位置情報オフ", off: "位置情報オフ" };
   $("ttable").tBodies[0].innerHTML = t.map(m => `<tr class="${m.active === false ? "off" : ""}"><td>${esc(m.display_name)}</td><td>${role[m.role] || esc(m.role)}</td>
     <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
+    <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td class="row">${m.active !== false && m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : ""}${m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}${m.role !== "admin" && m.user_id !== myId ? `<button class="btn ghost" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "退職・無効にする"}</button>` : ""}</td></tr>`).join("");
 }
 $("ttable").addEventListener("click", async e => {
