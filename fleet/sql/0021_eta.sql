@@ -13,7 +13,7 @@ declare j jobs; tok text;
 begin
   select * into j from jobs where id = p_job and company_id = my_company();
   if j.id is null then raise exception '作業が見つかりません'; end if;
-  if not (is_manager() or j.driver_id = auth.uid()) then raise exception '担当者か管理者のみ共有できます'; end if;
+  if not (is_manager() or coalesce(j.driver_id = auth.uid(), false)) then raise exception '担当者か管理者のみ共有できます'; end if;
   if j.status in ('done', 'cancelled') then raise exception '完了した作業は共有できません'; end if;
   tok := coalesce(j.share_token, replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''));
   update jobs set share_token = tok, shared_at = coalesce(shared_at, now()) where id = p_job;

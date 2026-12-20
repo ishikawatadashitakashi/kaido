@@ -1,0 +1,304 @@
+-- Kaidō Fleet SQL tests: every check is an assertion. psql exits non-zero if any fails.
+-- Run on a fresh database after run.sh has loaded the migrations.
+\set ON_ERROR_STOP 1
+\pset pager off
+set client_min_messages = warning;
+
+create temp table r (n serial, name text, ok boolean, detail text);
+grant all on r to public; grant all on sequence r_n_seq to public;
+create function pg_temp.ok(name text, cond boolean, detail text default null) returns void language sql as
+  $$ insert into r (name, ok, detail) values (name, coalesce(cond, false), detail) $$;
+-- true when the statement raises
+create function pg_temp.fails(q text) returns boolean language plpgsql as
+  $$ begin execute q; return false; exception when others then return true; end $$;
+create function pg_temp.val(q text) returns text language plpgsql as
+  $$ declare v text; begin execute q into v; return v; exception when others then return 'ERROR: ' || sqlerrm; end $$;
+create function pg_temp.as_user(u text, fresh boolean default true) returns void language sql as $$
+  select set_config('request.jwt.claim.sub', u, false),
+         set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'amr',
+           case when fresh then json_build_array(json_build_object('method','password','timestamp', extract(epoch from now())::int)) else '[]'::json end)::text, false) $$;
+
+-- Users: A = admin of company A, B = driver of A, C = admin of company C, D = driver of C, E = newcomer
+\set A '''aaaaaaaa-0000-0000-0000-00000000000a'''
+\set B '''aaaaaaaa-0000-0000-0000-00000000000b'''
+\set C '''aaaaaaaa-0000-0000-0000-00000000000c'''
+\set D '''aaaaaaaa-0000-0000-0000-00000000000d'''
+\set E '''aaaaaaaa-0000-0000-0000-00000000000e'''
+
+-- ================= fixtures (through the real RPCs) =================
+select pg_temp.as_user(:A); set role authenticated;
+select create_company('Aサービス', '佐藤一郎') as coa \gset
+select create_invite('鈴木 次郎') as inv_b \gset
+select import_vehicles('[{"row":2,"name":"1号車"},{"row":3,"name":"2号車"}]') is not null;
+select import_sites('[{"row":2,"name":"ホテルA","code":"S1","lat":35.62,"lng":139.73}]') is not null;
+reset role;
+select pg_temp.as_user(:B); set role authenticated;
+select join_company(:'inv_b', '鈴木 次郎') is not null;
+reset role;
+select pg_temp.as_user(:C); set role authenticated;
+select create_company('Cサービス', '高橋 三郎') as coc \gset
+select create_invite('田中 四郎') as inv_d \gset
+select import_vehicles('[{"row":2,"name":"9号車"}]') is not null;
+select import_sites('[{"row":2,"name":"店C","lat":35.6,"lng":139.7}]') is not null;
+reset role;
+select pg_temp.as_user(:D); set role authenticated;
+select join_company(:'inv_d', '田中 四郎') is not null;
+reset role;
+
+-- company A data, made as postgres (seeding mode skips the time and detector guards only)
+set fleet.seeding = 'on';
+insert into detectors (company_id, name, kind) values (:'coa', 'A事務所', 'office');
+select id as deta from detectors where company_id = :'coa' \gset
+select id as vana from vehicles where company_id = :'coa' order by name limit 1 \gset
+select id as vanc from vehicles where company_id = :'coc' limit 1 \gset
+select id as loca from locations where company_id = :'coa' limit 1 \gset
+select (date_trunc('week', now() at time zone 'Asia/Tokyo')::date - 7) as lmon \gset
+insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, detector_id, created_at)
+select :'coa', :'vana', :B, 'pre', ((:'lmon'::date + i)::timestamp at time zone 'Asia/Tokyo') + interval '8 hours', 0, :'deta', now() - interval '1 day'
+from generate_series(0, 2) i;
+insert into alerts (company_id, kind, title, body, driver_id) values (:'coa', 'inspection', 'x', 'y', :B);
+set fleet.seeding = 'off';
+select id as chka from checks where company_id = :'coa' limit 1 \gset
+select pg_temp.as_user(:A); set role authenticated;
+select create_job(:'loca', 'repair', '製氷機の修理', 'emergency') as joba \gset
+select share_job(:'joba') as toka \gset
+select create_job(:'loca', 'inspection', '定期点検') as joba2 \gset
+select share_job(:'joba2') as toka2 \gset
+reset role;
+
+-- ================= 1. cross-company isolation =================
+select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('C sees no A checks',    (select count(*) from checks    where company_id = :'coa') = 0);
+select pg_temp.ok('C sees no A jobs',      (select count(*) from jobs      where company_id = :'coa') = 0);
+select pg_temp.ok('C sees no A locations', (select count(*) from locations where company_id = :'coa') = 0);
+select pg_temp.ok('C sees no A members',   (select count(*) from members   where company_id = :'coa') = 0);
+select pg_temp.ok('C sees no A alerts',    (select count(*) from alerts    where company_id = :'coa') = 0);
+select pg_temp.ok('C sees no A vehicles',  (select count(*) from vehicles  where company_id = :'coa') = 0);
+select pg_temp.ok('C record_book has no A rows', (select count(*) from record_book(:'lmon'::date)) = 0);
+select pg_temp.ok('C correct_rating on A job refused', pg_temp.fails(format('select correct_rating(%L, 1, %L)', :'joba', 'x')));
+select pg_temp.ok('C assign_job A job refused', pg_temp.fails(format('select assign_job(%L, %L)', :'joba', :'vanc'))
+                                                   or (select status from jobs where id = :'joba') is distinct from 'assigned');
+select pg_temp.ok('C share_job on A job refused', pg_temp.fails(format('select share_job(%L)', :'joba')));
+select pg_temp.ok('C office_check with A ids refused', pg_temp.fails(format(
+  'select office_check(%L, %L, ''pre'', 0, %L, %L, true)', :B, :'vana', :'deta', :'coa' || '/checks/x.jpg')));
+select log_export(:'lmon'::date, :'lmon'::date + 6, 0);
+select pg_temp.ok('C last_export is about C only', (last_export()->'recent'->0->>'server_rows')::int = 0);
+select pg_temp.ok('C rating_stats ignores A', (rating_stats(current_date - 30, current_date + 1)->>'n')::int = 0);
+select pg_temp.ok('C import into own company only', (select count(*) from vehicles where company_id = :'coa' and name = '9号車') = 0);
+reset role;
+-- RLS write: C cannot update A rows
+select pg_temp.as_user(:C); set role authenticated;
+update vehicles set name = 'hacked' where id = :'vana';
+reset role;
+select pg_temp.ok('C cannot rename A vehicle', (select name from vehicles where id = :'vana') <> 'hacked');
+
+-- ================= 2. grant sweep =================
+select pg_temp.ok('anon can execute only job_eta and rate_by_token',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'execute')
+                and p.proname not in ('job_eta', 'rate_by_token')
+                and p.prorettype <> 'trigger'::regtype
+                and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
+  (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'execute')
+      and p.proname not in ('job_eta', 'rate_by_token') and p.prorettype <> 'trigger'::regtype
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')));
+select pg_temp.ok('anon has no table privileges',
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname = 'public' and c.relkind in ('r', 'v', 'm')
+                and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+                and (has_table_privilege('anon', c.oid, 'select') or has_table_privilege('anon', c.oid, 'insert')
+                  or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete'))),
+  (select string_agg(c.relname, ', ') from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'select')
+      and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')));
+select pg_temp.ok('internal helpers not callable by authenticated',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.proname in ('pin_check', 'lineworks_send', 'lineworks_flush', 'company_is_empty')
+                and has_function_privilege('authenticated', p.oid, 'execute')),
+  (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('pin_check', 'lineworks_send', 'lineworks_flush', 'company_is_empty')
+      and has_function_privilege('authenticated', p.oid, 'execute')));
+select pg_temp.ok('security definer functions pin search_path',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.prosecdef and not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%')),
+  (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prosecdef and not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%')));
+
+-- ================= 4. driver refused manager-only work =================
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('driver: confirm_checks refused', pg_temp.fails(format('select confirm_checks(array[%L]::uuid[], ''in_person'')', :'chka'))
+                                                     or (select confirmed_at from checks where id = :'chka') is null);
+select pg_temp.ok('driver: set_lineworks_hook refused', pg_temp.fails('select set_lineworks_hook(''https://webhook.worksmobile.com/message/abcdefgh12'')'));
+select pg_temp.ok('driver: import_vehicles refused', pg_temp.fails('select import_vehicles(''[{"name":"x"}]'')'));
+select pg_temp.ok('driver: import_sites refused', pg_temp.fails('select import_sites(''[{"name":"x","lat":35,"lng":139}]'')'));
+select pg_temp.ok('driver: correct_rating refused', pg_temp.fails(format('select correct_rating(%L, 1, ''x'')', :'joba')));
+select pg_temp.ok('driver: create_invite refused', pg_temp.fails('select create_invite(''誰か'')'));
+select pg_temp.ok('driver: office_check refused', pg_temp.fails(format(
+  'select office_check(%L, %L, ''pre'', 0, %L, %L, true)', :B, :'vana', :'deta', :'coa' || '/checks/y.jpg')));
+select pg_temp.ok('driver: share_job on a job that is not theirs refused', (select driver_id from jobs where id = :'joba2') is distinct from :B
+                                                 and pg_temp.fails(format('select share_job(%L)', :'joba2')));
+select pg_temp.ok('driver: log_export refused', pg_temp.fails(format('select log_export(%L, %L, 1)', :'lmon', :'lmon')));
+select pg_temp.ok('driver: last_export is null', last_export() is null);
+select pg_temp.ok('driver: lineworks_hook is null', lineworks_hook() is null);
+select pg_temp.ok('driver: no direct manager_pins', pg_temp.fails('select count(*) from manager_pins'));
+select pg_temp.ok('driver: no direct company_hooks', pg_temp.fails('select count(*) from company_hooks'));
+select pg_temp.ok('driver: no direct record_exports', pg_temp.fails('select count(*) from record_exports'));
+select pg_temp.ok('driver: rating_changes hidden', pg_temp.fails('select count(*) from rating_changes')
+                                                  or pg_temp.val('select count(*) from rating_changes') = '0');
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('manager: no direct manager_pins either', pg_temp.fails('select count(*) from manager_pins'));
+select pg_temp.ok('manager: no direct company_hooks either', pg_temp.fails('select count(*) from company_hooks'));
+reset role;
+
+-- ================= 5. job_eta privacy and expiry =================
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;
+select pg_temp.ok('eta: ok for a live job', (job_eta(:'toka')->>'ok')::boolean);
+select pg_temp.ok('eta: no title key', not (job_eta(:'toka') ? 'title'));
+select pg_temp.ok('eta: no coordinates', job_eta(:'toka')::text !~ '(lat|lng|position|phone)');
+select pg_temp.ok('eta: short token refused', not (job_eta('abc')->>'ok')::boolean);
+select pg_temp.ok('eta: token of job 2 returns job 2', job_eta(:'toka2')->>'kind' is distinct from job_eta(:'toka')->>'kind');
+reset role;
+update jobs set driver_id = :A, vehicle_id = :'vana', status = 'assigned' where id = :'joba';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;
+select pg_temp.ok('eta: no tech name when the name has no space (佐藤一郎)', job_eta(:'toka')->>'tech' is null);
+reset role;
+update jobs set driver_id = :B where id = :'joba';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;
+select pg_temp.ok('eta: family name only (鈴木)', job_eta(:'toka')->>'tech' = '鈴木');
+reset role;
+update jobs set status = 'cancelled' where id = :'joba2';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon; select pg_temp.ok('eta: cancelled -> ok false', not (job_eta(:'toka2')->>'ok')::boolean); reset role;
+update jobs set status = 'assigned', shared_at = now() - interval '8 days' where id = :'joba2';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon; select pg_temp.ok('eta: shared over 7 days ago -> ok false', not (job_eta(:'toka2')->>'ok')::boolean); reset role;
+update jobs set shared_at = now(), status = 'done', finished_at = now() - interval '47 hours' where id = :'joba2';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;
+select pg_temp.ok('eta: done 47 h ago -> still ok', (job_eta(:'toka2')->>'ok')::boolean);
+select pg_temp.ok('rating: works within 48 h', (rate_by_token(:'toka2', 3)->>'ok')::boolean);
+reset role;
+update jobs set finished_at = now() - interval '49 hours' where id = :'joba2';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;
+select pg_temp.ok('eta: done 49 h ago -> ok false', not (job_eta(:'toka2')->>'ok')::boolean);
+select pg_temp.ok('rating: refused after 48 h', not coalesce((rate_by_token(:'toka2', 1)->>'ok')::boolean, false));
+select pg_temp.ok('rating: not before done', not coalesce((rate_by_token(:'toka', 3)->>'ok')::boolean, false));
+reset role;
+update jobs set finished_at = now() - interval '1 hour' where id = :'joba2';
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('rating: refused while signed in', (rate_by_token(:'toka2', 1)->>'staff')::boolean);
+reset role;
+
+-- ================= 6. storage and office photos =================
+grant insert, select on storage.objects to authenticated;
+select pg_temp.as_user(:D); set role authenticated;
+select pg_temp.ok('storage: C driver cannot upload into A folder', pg_temp.fails(format(
+  'insert into storage.objects (bucket_id, name) values (''fleet-photos'', %L)', :'coa' || '/checks/evil.jpg')));
+select pg_temp.ok('storage: C driver can upload into C folder', not pg_temp.fails(format(
+  'insert into storage.objects (bucket_id, name) values (''fleet-photos'', %L)', :'coc' || '/checks/own.jpg')));
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('storage: A cannot read C photos', (select count(*) from storage.objects where name like :'coc' || '/%') = 0);
+select set_my_pin('4821') = 'ok' as pinset \gset
+reset role;
+insert into storage.objects (bucket_id, name, created_at) values
+  ('fleet-photos', :'coa' || '/checks/old.jpg', now() - interval '20 minutes'),
+  ('fleet-photos', :'coa' || '/checks/new.jpg', now()),
+  ('fleet-photos', :'coc' || '/checks/other.jpg', now());
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('office_check: photo older than 15 min refused', pg_temp.fails(format(
+  'select office_check(%L, %L, ''pre'', 0, %L, %L, true)', :B, :'vana', :'deta', :'coa' || '/checks/old.jpg')));
+select pg_temp.ok('office_check: other company folder refused', pg_temp.fails(format(
+  'select office_check(%L, %L, ''pre'', 0, %L, %L, true)', :B, :'vana', :'deta', :'coc' || '/checks/other.jpg')));
+select pg_temp.ok('office_check: fresh own photo saved', (pg_temp.val(format(
+  'select office_check(%L, %L, ''pre'', 0, %L, %L, true, ''{}'', %L, ''4821'')->>''confirmed''', :B, :'vana', :'deta', :'coa' || '/checks/new.jpg', :A))) = 'true');
+select pg_temp.ok('office_check: same photo twice refused', pg_temp.fails(format(
+  'select office_check(%L, %L, ''post'', 0, %L, %L, true)', :B, :'vana', :'deta', :'coa' || '/checks/new.jpg')));
+reset role;
+
+-- ================= 7. PIN lock, invites, leaving a company =================
+select pg_temp.as_user(:A, false); set role authenticated;
+select pg_temp.ok('pin: right pin ok', office_unlock(:A, '4821') = 'ok');
+select office_unlock(:A, '0001') from generate_series(1, 4);
+select pg_temp.ok('pin: right pin resets the count', office_unlock(:A, '4821') = 'ok');
+reset role;
+select pg_temp.ok('pin: failed and total_failed reset to 0', (select failed = 0 and total_failed = 0 from manager_pins where user_id = :A));
+update manager_pins set total_failed = 19, failed = 0 where user_id = :A;
+select pg_temp.as_user(:A, false); set role authenticated;
+select pg_temp.ok('pin: 20th miss locks', office_unlock(:A, '0001') = 'locked');
+reset role;
+select pg_temp.ok('pin: 20 misses = locked until a new PIN', (select locked_until = 'infinity' from manager_pins where user_id = :A));
+update manager_pins set locked_until = now() - interval '1 minute' where user_id = :A and false;  -- (no time travel needed)
+select pg_temp.as_user(:A, false); set role authenticated;
+select pg_temp.ok('pin: stale sign-in cannot reset a locked PIN', set_my_pin('5930', '4821') <> 'ok');
+select pg_temp.as_user(:A, true);
+select pg_temp.ok('pin: fresh password sign-in sets a new PIN', set_my_pin('5930') = 'ok');
+select pg_temp.ok('pin: new PIN works', office_unlock(:A, '5930') = 'ok');
+reset role;
+select pg_temp.ok('pin: alerts raised for the locks', (select count(*) from alerts where kind = 'pin_lock' and company_id = :'coa') >= 1);
+-- single-use invite
+select pg_temp.as_user(:E); set role authenticated;
+select pg_temp.ok('invite: used code refused for a second person', pg_temp.fails(format('select join_company(%L, ''二人目'')', :'inv_b')));
+-- E makes an empty company, then can join A with a fresh invite
+select create_company('Eの空会社', '伊藤 五郎') is not null;
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select create_invite('伊藤 五郎') as inv_e \gset
+reset role;
+select pg_temp.as_user(:E); set role authenticated;
+select pg_temp.ok('join: leaving an empty own company works', pg_temp.val(format('select join_company(%L, ''伊藤 五郎'')', :'inv_e')) = :'coa');
+reset role;
+select pg_temp.ok('join: empty company deleted with audit row', (select count(*) from company_deletions where user_id = :E) = 1);
+-- C's company is not empty: C cannot leave it with A's company code
+select invite_code as codea from companies where id = :'coa' \gset
+select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('join: non-empty company cannot be left', pg_temp.fails(format('select join_company(%L, ''高橋 三郎'')', :'codea')));
+reset role;
+select pg_temp.ok('join: C still in C', (select company_id from members where user_id = :C) = :'coc');
+
+-- ================= 3. weekly copy logic (assertions) =================
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('export: last week not done at start', not (last_export()->>'last_week_done')::boolean);
+select log_export(:'lmon'::date, :'lmon'::date + 6, 2);
+select pg_temp.ok('export: short file does not count', not (last_export()->>'last_week_done')::boolean and (last_export()->>'last_week_saved')::boolean);
+select log_export(:'lmon'::date, :'lmon'::date + 6, 3);
+select pg_temp.ok('export: full file counts', (last_export()->>'last_week_done')::boolean);
+select pg_temp.ok('export: server counted 3', (last_export()->'recent'->0->>'server_rows')::int = 3);
+select pg_temp.ok('export: reversed period refused', pg_temp.fails(format('select log_export(%L, %L, 1)', :'lmon'::date + 3, :'lmon')));
+reset role;
+set fleet.seeding = 'on';
+insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, detector_id)
+values (:'coa', :'vana', :B, 'post', ((:'lmon'::date + 1)::timestamp at time zone 'Asia/Tokyo') + interval '18 hours', 0, :'deta');
+set fleet.seeding = 'off';
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('export: late arrival reopens', not (last_export()->>'last_week_done')::boolean);
+select log_export(:'lmon'::date, :'lmon'::date + 6, 4);
+select pg_temp.ok('export: resave closes', (last_export()->>'last_week_done')::boolean);
+reset role;
+insert into check_corrections (company_id, check_id, field, old_value, new_value, reason, corrected_by, corrected_name)
+values (:'coa', :'chka', 'instruction', null, '注意', 'テスト', :A, '佐藤一郎');
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('export: later correction reopens', not (last_export()->>'last_week_done')::boolean);
+reset role;
+
+-- ================= LINE WORKS =================
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('lineworks: bad host refused', pg_temp.fails('select set_lineworks_hook(''https://evil.example.com/message/abcdefgh12'')'));
+select set_lineworks_hook('https://webhook.worksmobile.com/message/abcDEF123_-xyz');
+reset role;
+delete from net.calls;
+insert into alerts (company_id, kind, title, body) select :'coa', 'speeding', '速度', 'b' from generate_series(1, 14);
+select pg_temp.ok('lineworks: 10 posts then hold', (select count(*) from net.calls) = 10);
+insert into alerts (company_id, kind, title, body, driver_id) values (:'coa', 'alcohol', 'a', 'b', :B);
+select pg_temp.ok('lineworks: alcohol never held', (select count(*) from net.calls) = 11);
+select pg_temp.ok('lineworks: no names by default', (select body::text from net.calls order by id desc limit 1) !~ '鈴木');
+update company_hooks set window_start = now() - interval '11 minutes' where company_id = :'coa';
+select lineworks_flush();
+select pg_temp.ok('lineworks: summary of held posts', (select count(*) from net.calls where body::text like '%ほか4件%') = 1);
+insert into alerts (company_id, kind, title, body) select :'coc', 'speeding', 'C', 'b';
+select pg_temp.ok('lineworks: company without a hook posts nothing', (select count(*) from net.calls where body::text like '%"C"%') = 0);
+
+-- ================= result =================
+\pset tuples_only off
+select n, name, left(detail, 900) as detail from r where not ok order by n;
+select count(*) filter (where ok) as passed, count(*) filter (where not ok) as failed from r;
+do $$ begin if exists (select 1 from r where not ok) then raise exception 'SQL TESTS FAILED: %', (select count(*) from r where not ok); end if; end $$;

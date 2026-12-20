@@ -82,7 +82,7 @@ begin
          locked_until = case when r.total_failed + 1 >= 20 then 'infinity'::timestamptz
                              when r.failed + 1 >= 5 then now() + interval '15 minutes' end
    where user_id = p_user;
-  if r.failed + 1 >= 5 then
+  if r.failed + 1 >= 5 or r.total_failed + 1 >= 20 then
     select display_name into who from members where user_id = p_user;
     insert into alerts (company_id, kind, ref_id, title, body)
     values (r.company_id, 'pin_lock', p_user, format('%sさんの暗証番号がロックされました', who),
@@ -90,7 +90,7 @@ begin
                  then '事務所の端末で20回まちがえたため、本人がパスワードでログインし直して新しい暗証番号を設定するまで使えません。'
                  else '事務所の端末で5回続けてまちがえたため、15分間使えません。心当たりがなければ端末の周りを確認してください。' end);
   end if;
-  return case when r.failed + 1 >= 5 then 'locked' else 'bad' end;
+  return case when r.failed + 1 >= 5 or r.total_failed + 1 >= 20 then 'locked' else 'bad' end;
 end $$;
 revoke all on function pin_check(uuid, text) from public, anon, authenticated;
 

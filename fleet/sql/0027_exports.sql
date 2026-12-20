@@ -73,3 +73,15 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function last_export() from public, anon;
 grant execute on function last_export() to authenticated;
+
+-- ---------- Tidy grants (found by the SQL test's grant sweep) ----------
+-- Postgres lets everyone (PUBLIC, so also anon) run a new function unless it is revoked.
+-- These helpers are harmless, but the public page should reach only job_eta and rate_by_token.
+do $$ declare f text; begin
+  foreach f in array array['job_minutes(text)', 'job_kind_ja(text)', 'job_day(jobs)', 'fresh_password_signin()', 'fleet_url()'] loop
+    if to_regprocedure(f) is not null then
+      execute format('revoke all on function %s from public, anon', f);
+      execute format('grant execute on function %s to authenticated', f);
+    end if;
+  end loop;
+end $$;
