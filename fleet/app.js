@@ -55,7 +55,7 @@ const api = {
   async managers() { const { data } = await sb.from("safety_managers").select("*").is("ended_on", null).order("appointed_on"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async addManager(m) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("safety_managers").insert({ ...m, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async endManager(id) { const { error } = await sb.from("safety_managers").update({ ended_on: localDay() }).eq("id", id); if (error) throw error; },
-  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role").order("role"); return data || []; },
+  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role").order("display_name"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
     const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#8B5CF6", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
@@ -314,7 +314,7 @@ async function loadRoll() {
   $("pendcount").textContent = pend.length ? `${pend.length}件・すべて 0.00 mg/L、体調・点検とも問題なし${fresh < pend.length ? `。30分を過ぎたものは1件ずつ確認` : ""}` : "";
   $("ptable").tBodies[0].innerHTML = pend.map((r, i) => `<tr><td>${!r.own && r.age_min <= 30 ? `<input type="checkbox" data-p="${i}" checked aria-label="選ぶ">` : ""}</td><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}</td><td>${METH[r.method]}</td><td class="num">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.own ? `<span class="mut">自分のチェック</span>` : r.age_min > 30 ? `<button class="link" data-one="${i}">確認する</button>` : `<span class="mut">${r.age_min}分前</span>`}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">確認待ちはありません。</p></td></tr>`;
-  $("pall").checked = true; syncConfirm();
+  $("pall").checked = true; $("pall").hidden = !fresh; $("pmethod").parentElement.hidden = $("confirmall").hidden = !fresh; syncConfirm();
   $("missing").innerHTML = miss.map(m => `<div><div><b>${esc(m.vehicle)}　${esc(m.driver)}</b><p>${md(m.day)}・乗車前 ${hm(m.pre_at)}、乗車後のチェックなし</p></div><span class="pill">未実施</span></div>`).join("") || `<p class="empty">ありません。</p>`;
 }
 const picked = () => [...$("ptable").querySelectorAll("input[data-p]:checked")].map(c => pend[+c.dataset.p].id);
