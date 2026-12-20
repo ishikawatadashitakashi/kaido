@@ -11,9 +11,8 @@
   font-family:"IBM Plex Sans","IBM Plex Sans JP","Hiragino Sans",system-ui,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
 body{margin:0;background:var(--frame);color:var(--text);font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;
-  display:grid;grid-template-columns:228px minmax(0,1fr);grid-template-rows:48px auto minmax(0,1fr);overflow-x:clip}
+  display:grid;grid-template-columns:228px minmax(0,1fr);grid-template-rows:48px auto 1fr;min-height:100vh;overflow-x:clip}
 h1,h2{margin:0;font-weight:600;line-height:1.25}
 h1{font-size:22px}
 h2{font-size:16px}
@@ -42,7 +41,7 @@ label input,label textarea{margin-top:6px;font-weight:400}
 .chk input{width:auto;min-height:0;margin:0}
 
 /* Frame: sidebar + top bar on one ground, no rule between */
-.nav{grid-row:1/4;display:flex;flex-direction:column;padding:12px 12px 16px}
+.nav{grid-row:1/4;display:flex;flex-direction:column;padding:12px 12px 16px;position:sticky;top:0;height:100vh;align-self:start}
 .mark{display:flex;gap:10px;align-items:center;padding:4px 6px 20px;color:var(--text);text-decoration:none}
 .mark b{display:block;font-size:15px;font-weight:600;line-height:1.2}
 .mark em{display:block;font-style:normal;font-size:12px;color:var(--muted)}
@@ -60,7 +59,7 @@ label input,label textarea{margin-top:6px;font-weight:400}
 .demo{grid-column:2;margin:0 8px 8px 0;padding:8px 16px;border-radius:var(--r-control);font-size:13px;background:var(--warn-bg);color:var(--warn)}
 
 /* Sheet */
-.sheet{grid-column:2;margin:0 8px 8px 0;background:var(--sheet);border:1px solid var(--border);border-radius:16px;overflow:auto;min-height:0}
+.sheet{grid-column:2;margin:0 8px 8px 0;background:var(--sheet);border:1px solid var(--border);border-radius:16px;min-height:0}
 .view{padding:24px}
 .title{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:20px}
 .sub{margin:4px 0 0;color:var(--muted);font-size:14px}
@@ -94,24 +93,17 @@ label input,label textarea{margin-top:6px;font-weight:400}
 #board .pill{height:20px;padding:0 6px;font-size:11px}
 #board .strip{width:112px}
 @media (min-width:1150px) and (min-height:560px){
- #v-today{height:100%;display:flex;flex-direction:column;padding:16px 20px}
  #v-today .title{margin-bottom:12px}
  #v-today .kp{margin-bottom:12px}
  #v-today .kp div{padding:8px 14px}
  #v-today .kp dl{display:flex;align-items:baseline;gap:10px;margin:0}
  #v-today .kp dd{margin:0;font-size:22px}
  #v-today .kp p{margin:0}
- .today{flex:1;min-height:0;grid-template-columns:minmax(0,620px) minmax(300px,1fr);grid-template-rows:minmax(0,1fr)}
- .boardcard .scroll{flex:1;min-height:0;overflow:auto}
  #board th,#board td{height:auto;padding-top:0;padding-bottom:0}
- #board{height:100%}
  #board thead th{height:28px}
  #board tbody td{height:28px}
  #board .strip{width:96px}
  #board th,#board td{padding-left:6px;padding-right:6px}
- .side{min-height:0;grid-template-rows:minmax(220px,1.5fr) minmax(0,1fr)}
- #v-today .mapwrap{height:auto}
- .rail{min-height:0;overflow:auto}
 }
 @media (min-width:1500px){ .today{grid-template-columns:minmax(0,680px) minmax(0,1fr)} #board .strip{width:150px} }
 .chips{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}.chips::-webkit-scrollbar{display:none}
@@ -175,7 +167,6 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
  .today{grid-template-columns:minmax(0,1fr)}
  .side{order:-1;grid-template-columns:minmax(0,1fr) minmax(260px,340px)}
  #v-today .mapwrap{height:360px}
- .rail{max-height:360px;overflow:auto}
 }
 @media(max-width:820px){
   body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
@@ -305,7 +296,7 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 
 /* ---------- 作業 (jobs and dispatch) ---------- */
 .jobs{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:16px;align-items:start}
-.jobs .side{grid-template-rows:auto 260px}
+.jobs .side{grid-template-rows:auto auto}
 .jm{position:relative;min-height:260px}.jm #jmap{position:absolute;inset:0}
 .jlegend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .lg{display:inline-block;width:14px;height:10px;border-radius:3px;margin-left:8px;background:var(--text)}
@@ -357,15 +348,11 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 .visits p{margin:2px 0 0;color:var(--muted);font-size:12px}
 #jobdlg .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (min-width:1150px) and (min-height:560px){
- #v-jobs,#v-sites{display:flex;flex-direction:column;height:100%;min-height:0}
  #v-jobs[hidden],#v-sites[hidden]{display:none}
  .jobs,.sites{flex:1;min-height:0}
- .jobs>.card,.sites>.card{max-height:100%;overflow:auto}
- .jobs .side{max-height:100%;min-height:0;grid-template-rows:minmax(0,1fr) 170px}
- .jm{min-height:170px}
- .jobs .side #jdetail{overflow:auto}
+ .jobs .side{align-self:start}
 }
-@media (max-width:1149px){ .jobs,.sites{grid-template-columns:1fr} .jobs .side{grid-template-rows:auto 240px} }
+@media (max-width:1149px){ .jobs,.sites{grid-template-columns:1fr} }
 @media (max-width:820px){ .g-row{grid-template-columns:84px minmax(520px,1fr)} #gantt{overflow-x:auto} .search input{width:100%} #jobdlg .two{grid-template-columns:1fr} }
 .sub b.okb{color:var(--ok)}
 .tbar{display:flex;align-items:center;gap:0;font-size:12px;color:var(--muted)}
@@ -373,3 +360,11 @@ body.busy .bar::after{content:"";position:fixed;left:228px;right:8px;top:46px;he
 .tbar span{margin-left:8px;white-space:nowrap}
 a.spot{text-decoration:none;color:inherit}a.spot:hover b{text-decoration:underline}
 @media (max-width:820px){ .nv{grid-template-columns:44px 1fr} .nv>.btn,.nv>.ok{grid-column:1/-1;justify-self:stretch;justify-content:center} }
+
+/* One page that scrolls: no boxes with their own scrollbars */
+@media (min-width:1150px){
+ .today{grid-template-columns:minmax(0,620px) minmax(300px,1fr);align-items:start}
+ #v-today .mapwrap{height:440px}
+}
+@media (max-width:820px){ .nav{position:static;height:auto} }
+.jobs .jm{height:280px;min-height:0}
