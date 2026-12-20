@@ -62,11 +62,11 @@ window.KF_DEMO = (() => {
   const speed_events = sp.length ? [{ id: "s1", vehicle_id: "v4", path: sp.map(p => [p.lon, p.lat]), limit_kmh: 50, max_speed_kmh: Math.max(...sp.map(p => p.v)), started_at: new Date(sp[0].t).toISOString() }] : [];
 
   const alerts = [
-    { id: "a1", kind: "alcohol", ref_id: "c1", vehicle_id: "v7", title: "7号車 鈴木 美咲 0.08 mg/L", body: "アルコール検知。管理者が確認し指示を記録するまで運転不可。 Alcohol detected; van locked until a manager records an instruction.", created_at: day(7, 41).toISOString() },
-    { id: "a2", kind: "inspection", ref_id: "c4", vehicle_id: "v11", title: "11号車 点検で要確認", body: "左後輪 空気圧低め · Low tyre pressure, rear left", created_at: day(7, 56).toISOString() }
+    { id: "a1", kind: "alcohol", ref_id: "c1", vehicle_id: "v7", title: "7号車 鈴木 美咲 0.08 mg/L", body: "アルコール検知。管理者が確認し指示を記録するまで運転不可。", created_at: day(7, 41).toISOString() },
+    { id: "a2", kind: "inspection", ref_id: "c4", vehicle_id: "v11", title: "11号車 点検で要確認", body: "左後輪 空気圧低め", created_at: day(7, 56).toISOString() }
   ];
-  if (speed_events.length) alerts.push({ id: "a3", kind: "speeding", ref_id: "s1", vehicle_id: "v4", title: `4号車 ${Math.round(speed_events[0].max_speed_kmh)} km/h（制限50）`, body: `${new Date(speed_events[0].started_at).toTimeString().slice(0, 5)}, ${sp.length * 10} s over`, created_at: speed_events[0].started_at });
-  alerts.push({ id: "a4", kind: "due_date", vehicle_id: "v4", title: "4号車 車検まで12日", body: "Shaken due " + plus(12), created_at: day(6, 0).toISOString() });
+  if (speed_events.length) alerts.push({ id: "a3", kind: "speeding", ref_id: "s1", vehicle_id: "v4", title: `4号車 ${Math.round(speed_events[0].max_speed_kmh)} km/h（制限50）`, body: `${new Date(speed_events[0].started_at).toTimeString().slice(0, 5)} から ${sp.length * 10} 秒超過`, created_at: speed_events[0].started_at });
+  alerts.push({ id: "a4", kind: "due_date", vehicle_id: "v4", title: "4号車 車検まで12日", body: plus(12) + "まで", created_at: day(6, 0).toISOString() });
 
   const checks = [];
   for (let d = 0; d < 20; d++) {
