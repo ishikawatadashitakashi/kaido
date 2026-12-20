@@ -530,3 +530,9 @@ label .jdate{margin-top:6px}
 /* Fixed rows: with the 体験モード banner hidden, the sheet used to fall into the banner's row and an empty stretch row
    was added under it, so every page scrolled far past its content. */
 .bar{grid-row:1}.demo{grid-row:2}.sheet{grid-row:3;align-self:start}
+/* Round 16: 一斉指示 form in a card, licence dialog */
+.form.one{grid-template-columns:minmax(0,1fr) 200px auto;margin:0;border-bottom:1px solid var(--rule)}
+.form.one textarea{resize:vertical;min-height:40px}
+@media(max-width:820px){.form.one{grid-template-columns:minmax(0,1fr)}}
+#ttable td .link{font-size:12px;color:var(--accent)}
+#crform .rule{grid-column:1/-1;margin:0;color:var(--muted);font-size:14px}

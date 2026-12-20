@@ -44,6 +44,26 @@
     // 速度超過のルール can be changed in the demo too (kept until the page reloads)
     if (name === "speed_rule") return { data: { ...(s.speedRule ||= { margin_kmh: 10, min_seconds: 10 }) }, error: null };
     if (name === "set_speed_rule") { s.speedRule = { margin_kmh: args.p_margin_kmh, min_seconds: args.p_min_seconds }; return { data: { ...s.speedRule }, error: null }; }
+    // Round 15: 点呼の目安, licences, 一斉指示 (sample values, kept until the page reloads)
+    if (name === "check_rule") return { data: { ...(s.checkRule ||= { confirm_window_min: 30, remind_after_min: 30, escalate_after_min: 30, post_check_by: "22:00", location_keep_days: 365 }) }, error: null };
+    if (name === "set_check_rule") { const r = s.checkRule ||= {}; Object.assign(r, { confirm_window_min: args.p_minutes ?? r.confirm_window_min, remind_after_min: args.p_remind ?? r.remind_after_min, escalate_after_min: args.p_escalate ?? r.escalate_after_min, post_check_by: args.p_post_by ?? r.post_check_by, location_keep_days: args.p_keep_days ?? r.location_keep_days }); return { data: { ...r }, error: null }; }
+    if (name === "team_licences") {
+      if (!s.licences) {
+        const add = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), today = "2026-12-18";
+        s.licences = (s.tables.members || []).filter(m => m.active !== false).map((m, i) => {
+          const days = m.display_name === "山田 陽介" ? 21 : m.display_name === "吉田 誠" ? null : 200 + i * 97;
+          return { user_id: m.user_id, name: m.display_name, role: m.role, number_last4: days == null ? null : String(1000 + i * 731).slice(-4), class: days == null ? null : m.role === "driver" ? "準中型" : "普通",
+            expires_on: days == null ? null : add(today, days), days_left: days, checked_on: days == null ? null : i === 3 ? "2025-10-02" : "2026-04-01", checked_name: "佐藤 一郎",
+            status: days == null ? "missing" : days < 0 ? "expired" : days <= 30 ? "soon" : "ok", check_old: i === 3 };
+        });
+      }
+      return { data: clone(s.licences), error: null };
+    }
+    if (name === "set_licence") { const l = (s.licences || []).find(x => x.user_id === args.p_user); if (l) { const dl = Math.round((Date.parse(args.p_expires) - BASE) / 864e5); Object.assign(l, { class: args.p_class, expires_on: args.p_expires, checked_on: args.p_checked, days_left: dl, status: dl < 0 ? "expired" : dl <= 30 ? "soon" : "ok", check_old: false, number_last4: args.p_number ? String(args.p_number).slice(-4) : l.number_last4 }); } return { data: null, error: null }; }
+    if (name === "driver_day_status") return { data: [], error: null };
+    if (name === "instruction_list") return { data: clone(s.instr ||= [{ id: "i1", body: "本日は路面凍結のおそれがあります。橋の上と日陰は速度を落としてください。", created_at: "2026-12-17T22:45:00Z", created_name: "佐藤 一郎", total: 12, acked: 10, acks: [], waiting: [{ user_id: "a", name: "中村 亮" }, { user_id: "b", name: "山田 陽介" }] }]), error: null };
+    if (name === "send_instruction") { (s.instr ||= []).unshift({ id: "i" + Date.now(), body: args.p_text, created_at: new Date().toISOString(), created_name: "佐藤 一郎", total: args.p_targets ? args.p_targets.length : 12, acked: 0, acks: [], waiting: [] }); return { data: "ok", error: null }; }
+    if (name === "compliance_due" && !s.compDone) { s.compDone = true; (s.rpc[k] ||= []).push({ kind: "免許", name: "山田 陽介", due: "2027-01-08", note: "運転免許の更新" }); }
     if (k in s.rpc) return { data: clone(s.rpc[k]), error: null };
     if (name in READS) return { data: clone(READS[name]), error: null };
     return { data: null, error: NO };
