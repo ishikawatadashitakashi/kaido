@@ -400,3 +400,67 @@ td.num,#board td.num{font-weight:600}
 /* 速度超過のルール */
 .unit-in{display:flex;align-items:center;gap:8px;margin-top:6px}.unit-in input{margin:0;width:96px;font-weight:600;font-size:16px}.unit-in i{font-style:normal;color:var(--text);font-weight:500;font-size:13px;white-space:nowrap;letter-spacing:0}
 #sform .rule{grid-column:1/-1;margin:0;font-size:13px;color:var(--muted);line-height:1.7}#sform .rule b{color:var(--text)}
+
+/* Round 12 design pass (DESIGN.md): one ground instead of a framed sheet, warm stone neutrals,
+   SmartHR-style type steps and line heights, and a summary line instead of the big-number KPI boxes. */
+:root{
+  --frame:light-dark(#fbfaf9,#0d0d0c);--sheet:light-dark(#fbfaf9,#0d0d0c);--raised:light-dark(#f1f0ee,#1a1918);--active:light-dark(#e9e7e4,#24231f);
+  --panel:light-dark(#fff,#151514);
+  --border:light-dark(#e2e0dc,#2b2a27);--rule:light-dark(#ecebe8,#21201e);--control:light-dark(#cfccc6,#45433e);
+  --text:light-dark(#23221e,#edece9);--muted:light-dark(#6b6862,#a3a09a)}
+body{line-height:1.5}
+h1{font-size:24px;font-weight:700;line-height:1.25}
+h2{font-size:16px;font-weight:700;line-height:1.25}
+.sheet{background:transparent;border:0;border-radius:0}
+.kp{display:flex;flex-wrap:wrap;gap:8px 40px;border:0;border-radius:0;padding:2px 0 0}
+.kp div,#v-today .kp div{border:0;padding:0}
+.kp dt{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0}
+.kp dd,#v-today .kp dd{font-size:20px;font-weight:700;letter-spacing:0;line-height:1.3}
+.kp dd small{font-size:13px}
+.kp p{font-size:12px}
+@media (min-width:1150px) and (min-height:560px){ #v-today .kp dd{font-size:20px} }
+.card{background:var(--panel)}
+/* Nothing hides behind a sideways scroll: tables fit their panel, two-column layouts stack until there is room. */
+th,td{padding:0 12px}
+thead th{white-space:normal;line-height:1.3}
+#rtable td:nth-child(5),#rtable td:nth-child(6),#rtable td:nth-child(8),#rtable td:nth-child(9){white-space:normal;line-height:1.4;padding-top:8px;padding-bottom:8px}
+#rtable td:nth-child(9){min-width:140px}
+#stable td:first-child{white-space:normal}
+.chips{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding-right:0}
+@media (max-width:1599px){
+  .sites,.jobs{grid-template-columns:minmax(0,1fr)}
+  #sdetail:has(.empty){display:none}
+  .sites #sdetail{order:-1}
+  #jdetail:has(.empty){display:none}
+}
+@media (max-width:1299px){
+  .ins{grid-template-columns:minmax(0,1fr)}
+  .today{grid-template-columns:minmax(0,1fr)!important}
+  .today{grid-template-areas:"map" "board" "rail"!important}
+}
+.tbar i:not(.mv){background:var(--accent)}
+#svtable th{white-space:nowrap}
+#svtable .tbar span{display:none}
+@media (min-width:1300px){ .ins{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)} }
+
+/* The page ends where its content ends: no stretch below the sheet on any page. */
+html{background:var(--frame)}
+body{min-height:100vh;min-height:100dvh}
+.mapwrap,.jm{overflow:hidden;contain:layout paint}
+
+/* 近い車両: a plain table, like the rest of the dashboard */
+.near{padding:0 0 8px;display:block}
+.neart{width:100%;border-collapse:collapse;font-size:13px}
+.neart th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:6px 16px;border-bottom:1px solid var(--rule)}
+.neart td{padding:8px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.4}
+.neart tr:last-child td{border-bottom:0}
+.neart td small{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:2px}
+.neart .num{text-align:right}.neart .num small{justify-content:flex-end}
+.neart td.act{text-align:right;vertical-align:middle;white-space:nowrap}
+.neart b{font-weight:600}
+
+/* Map type switch (Apple Maps): a plain segmented control under the van chips, top-right */
+.maptype{position:absolute;right:12px;top:54px;display:flex;background:var(--sheet);border:1px solid var(--control);border-radius:var(--r-control);overflow:hidden;z-index:3}
+.maptype button{min-height:30px;border:0;border-radius:0;background:none;color:var(--text);font-size:12px;font-weight:500;padding:0 10px}
+.maptype button+button{border-left:1px solid var(--control)}
+.maptype button[aria-pressed="true"]{background:var(--text);color:var(--sheet)}
