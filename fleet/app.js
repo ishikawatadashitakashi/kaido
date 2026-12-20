@@ -283,6 +283,8 @@ function dueList() {
   const kinds = [["shaken_due", "車検", "Shaken"], ["periodic_inspection_due", "定期点検", "12-month"], ["insurance_due", "保険", "Insurance"]];
   return vans.flatMap(v => kinds.filter(k => v[k[0]] && daysTo(v[k[0]]) <= 30).map(k => ({ v, label: k[1], en: k[2], date: v[k[0]], n: daysTo(v[k[0]]) })))
     .concat(comp.filter(c => !c.due || daysTo(c.due) <= 30).map(c => ({ v: { name: c.name, ink: "var(--muted)" }, label: c.note, date: c.due, n: c.due ? daysTo(c.due) : 0, href: c.kind === "届出" || c.kind === "免許" ? "#team" : c.kind === "検知器" ? "#settings" : "#vehicles" })))
+    // 記録簿の控え: last week (Mon-Sun) not saved yet. A company habit, shown until someone saves it.
+    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
     .sort((a, b) => a.n - b.n);
 }
 const pos = iso => Math.max(0, Math.min(100, (jstHour(new Date(iso)) - 6) / 16 * 100));
@@ -322,7 +324,7 @@ function renderToday() {
     + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
   $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
-  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}で開く">›</a></div>`).join("")
+  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : d.href === "#records" ? "記録簿" : "車両"}で開く">›</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
@@ -376,6 +378,7 @@ async function loadToday() {
   [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
   rollBadge();
   chips(); renderToday(); drawMap(); setupCard().catch(() => {});
+  if (!exp && vans.length) getExp().then(renderToday, () => {});   // the weekly-copy reminder, read at most every 10 min
   $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新` : "";
   $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
 }
@@ -443,7 +446,7 @@ async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}${demo ? "&demo" : ""}`;
   recs = await api.book(m); loadIncidents();
   if (recs.total > recs.length) alertErr(new Error(`記録簿を${recs.total}件中${recs.length}件しか読み込めませんでした。ページを読み込み直してください`));
-  renderRecords();
+  renderRecords(); showLastExport();
 }
 const dayOf = iso => new Date(iso).toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" });
 function renderRecords() {
@@ -478,7 +481,8 @@ function saveRecordsCsv(list, name) {
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
 }
-$("csv").addEventListener("click", () => { saveRecordsCsv(recs, `alcohol-check-records_${$("month").value}.csv`); $("copied").textContent = recs.total > recs.length ? `${recs.length}件を保存しました。サーバーには${recs.total}件あります。読み込み直してください` : `${recs.length}件を保存しました（サーバーの件数 ${recs.total ?? recs.length}件と一致）`; });
+$("csv").addEventListener("click", () => { const m = $("month").value; saveRecordsCsv(recs, `alcohol-check-records_${m}.csv`);
+  if (recs.total <= recs.length) logSaved(m + "-01", addDays(addDays(`${m}-28`, 4).slice(0, 7) + "-01", -1), recs.length); $("copied").textContent = recs.total > recs.length ? `${recs.length}件を保存しました。サーバーには${recs.total}件あります。読み込み直してください` : `${recs.length}件を保存しました（サーバーの件数 ${recs.total ?? recs.length}件と一致）`; });
 // 1年分: the records the law says to keep for a year, in one file, oldest first. A copy the company holds
 // itself, whatever happens to this service.
 $("csvyear").addEventListener("click", async () => {
@@ -489,6 +493,36 @@ $("csvyear").addEventListener("click", async () => {
     all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
     saveRecordsCsv(all, `alcohol-check-records_${months[0]}_${months[months.length - 1]}.csv`);
     $("copied").textContent = total > all.length ? `${all.length}件を保存しました。サーバーには${total}件あります。もう一度お試しください` : `${months.length}か月分・${all.length}件を保存しました（サーバーの件数と一致）`;
+    if (total <= all.length) await logSaved(months[0] + "-01", localDay(), all.length);
+  } catch (err) { alertErr(err); } finally { b.disabled = false; }
+});
+// 先週分: Monday to Sunday before this week (Japan time), as the company's own weekly copy.
+function lastWeek() { const t = localDay(), dow = (new Date(t + "T00:00:00Z").getUTCDay() + 6) % 7, mon = addDays(t, -dow); return [addDays(mon, -7), addDays(mon, -1)]; }
+let expCache = null;
+function demoExp() { const [f, t] = lastWeek(); return expCache ||= { covered_to: addDays(f, -1), last_week_from: f, last_week_to: t, last_week_done: false, recent: [{ period_from: addDays(f, -7), period_to: addDays(f, -1), rows: 118, by_name: "佐藤 一郎", created_at: addDays(f, 0) + "T00:30:00Z" }] }; }
+const jstDate = iso => localDay(new Date(iso));
+async function logSaved(f, t, n) {
+  try { await api.logExport(f, t, n); } catch { $("copied").textContent += "（保存の記録は残せませんでした）"; }
+  exp = null; showLastExport();
+}
+let exp = null;   // last_export(), read at most every 10 minutes
+async function getExp() { if (exp && Date.now() - exp.at < 10 * 6e4) return exp.v; const v = await api.lastExport(); exp = { v, at: Date.now() }; return v; }
+async function showLastExport() {
+  try {
+    const v = await getExp(), r = v?.recent?.[0];
+    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
+  } catch { $("lastexp").textContent = ""; }
+}
+$("csvweek").addEventListener("click", async () => {
+  const b = $("csvweek"); b.disabled = true;
+  try {
+    const [f, t] = lastWeek(), months = [...new Set([f.slice(0, 7), t.slice(0, 7)])], all = []; let short = false;
+    for (const m of months) { const r = await api.book(m); short ||= (r.total ?? r.length) > r.length; all.push(...r.filter(x => { const d = jstDate(x.checked_at); return d >= f && d <= t; })); }
+    all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
+    saveRecordsCsv(all, `alcohol-check-records_week_${f}.csv`);
+    if (short) { $("copied").textContent = `${all.length}件を保存しましたが、読み込めなかった記録があります。もう一度お試しください`; return; }
+    $("copied").textContent = `${md(f)}〜${md(t)}の${all.length}件を保存しました`;
+    await logSaved(f, t, all.length);
   } catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
 let fixing = null;
@@ -842,6 +876,10 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  // 記録簿の控え (0027): who saved which period. The demo keeps it on the page only.
+  async lastExport() { if (demo) return demoExp(); const { data, error } = await sb.rpc("last_export"); if (error) throw error; return data; },
+  async logExport(f, t, n) { if (demo) { demoExp().recent.unshift({ period_from: f, period_to: t, rows: n, by_name: "佐藤 一郎", created_at: new Date().toISOString() }); demoExp().last_week_done ||= f <= demoExp().last_week_from && t >= demoExp().last_week_to; return; }
+    const { error } = await sb.rpc("log_export", { p_from: f, p_to: t, p_rows: n }); if (error) throw error; },
   async pinState() { if (demo) return { state: "none" }; const { data } = await sb.rpc("my_pin_state"); return data || { state: "none" }; },
   async setPin(p, old) { const { data, error } = await sb.rpc("set_my_pin", { p_pin: p, p_old: old || null }); if (error) throw error; return data; },
   async ratings(f, t) { if (demo) return { n: 52, good: 46, ok: 5, bad: 1, asked: 61, low: [{ site: "らーめん 銀杏", at: "2026-12-16T05:20:00Z", kind: "修理", tech: "加藤 さくら", note: "部品取り寄せのため再訪問" }] };

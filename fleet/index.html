@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=43" rel="stylesheet">
+<link href="style.css?v=44" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -240,12 +240,13 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </section>
 
  <section id="v-records" class="view" hidden>
-  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><button class="btn ghost" id="csvyear" title="保存が義務づけられている1年分（13か月）をまとめて1つのCSVにします">1年分（13か月）をまとめて</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
+  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><button class="btn ghost" id="csvweek" title="月曜〜日曜の1週間分を、社内の控えとして保存します">先週分</button><button class="btn ghost" id="csvyear" title="保存が義務づけられている1年分（13か月）をまとめて1つのCSVにします">1年分（13か月）をまとめて</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
   <div class="toolbar">
    <label>月<select id="month"></select></label>
    <label>並べ方<select id="rgroup"><option value="day">日ごと</option><option value="person">運転者ごと</option></select></label>
    <span id="copied" class="mut"></span>
   </div>
+  <p id="lastexp" class="mut lastexp"></p>
   <div class="scroll" tabindex="0"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>事故・ヒヤリハット</h2><details class="tip"><summary aria-label="説明"></summary><p>ドライバーがアプリから報告した内容です。確認して対応を記録してください。</p></details></div></div>
   <div class="list" id="ilist"></div>
@@ -375,6 +376,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=55"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>
