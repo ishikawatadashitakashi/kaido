@@ -1320,7 +1320,7 @@ else {
     const sites = mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : 0;
     const keys = Object.keys(idx).filter(k => !["lat", "lng"].includes(k)).slice(0, 6);
     show(`<p><b>${mode === "sites" ? `${sites}か所・${rows.length}行` : `${rows.length}台`}</b>を取り込みます。</p>
-      <div class="scroll"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="scroll" tabindex="0"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
       ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
       ${rows.some(o => o.rough) ? `<p class="mut">${new Set(rows.filter(o => o.rough).map(o => o.name)).size}か所は番地まで見つからず、位置は町名までです（${esc(rows.find(o => o.rough).name)} など）。到着の記録がずれるときは、取り込んだあとに位置を直してください。</p>` : ""}
