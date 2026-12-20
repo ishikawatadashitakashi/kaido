@@ -409,7 +409,9 @@ select pg_temp.ok('phone: late points within 3 days save', not pg_temp.fails(for
 select pg_temp.ok('phone: points for a drive ended 4 days ago still save (7-day grace)', not pg_temp.fails(format(
   'insert into drive_points (drive_id, t, position) values (%L, now() - interval ''99 hours'', ''SRID=4326;POINT(139.7 35.6)'')', :'driveold4')));
 select pg_temp.ok('phone: far-future end time refused', pg_temp.fails(format('update drives set ended_at = now() + interval ''1 year'' where id = %L', :'driveb')));
-select pg_temp.ok('phone: end before start refused', pg_temp.fails(format('update drives set ended_at = started_at - interval ''1 hour'' where id = %L', :'driveb')));
+select pg_temp.ok('phone: end long before start refused', pg_temp.fails(format('update drives set ended_at = started_at - interval ''2 hours'' where id = %L', :'driveb')));
+select pg_temp.ok('phone: end 20 min ahead (fast clock) is saved', pg_temp.run(format('update drives set ended_at = now() + interval ''20 minutes'' where id = %L', :'driveb')) = 'ok');
+select pg_temp.ok('phone: ... and clamped to now', (select ended_at <= now() from drives where id = :'driveb'));
 select pg_temp.ok('phone: ending someone else''s drive changes nothing', pg_temp.run(format('update drives set ended_at = now() where id = %L', :'drivef')) = 'ok');
 reset role;
 select pg_temp.ok('phone: daily report cannot move to company C van', (select count(*) from daily_reports where driver_id = :B and vehicle_id = :'vanc') = 0);
@@ -426,6 +428,13 @@ reset role;
 select pg_temp.ok('phone: points for a drive ended 8 days ago dropped', (select count(*) from drive_points where drive_id = :'driveold8') = 0
                                                                    and (select points_dropped from drives where id = :'driveold8') = 1);
 select pg_temp.ok('phone: drive ended 2 days ago cannot be changed', (select ended_at < now() - interval '47 hours' from drives where id = :'driveold'));
+
+select pg_temp.as_user(:B); set role authenticated;
+insert into drives (company_id, vehicle_id, driver_id, started_at) values (:'coa', :'vana', :B, now() - interval '30 minutes') returning id as drivefast \gset
+insert into drive_points (drive_id, t, position) values (:'drivefast', now() - interval '10 minutes', 'SRID=4326;POINT(139.70 35.60)'), (:'drivefast', now() + interval '20 minutes', 'SRID=4326;POINT(139.71 35.61)');
+select pg_temp.ok('finish_drive with a fast-clock last point works', pg_temp.run(format('select finish_drive(%L)', :'drivefast')) = 'ok');
+reset role;
+select pg_temp.ok('finish_drive end clamped to now', (select ended_at is not null and ended_at <= now() from drives where id = :'drivefast'));
 
 -- ================= result =================
 \pset tuples_only off

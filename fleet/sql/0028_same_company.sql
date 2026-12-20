@@ -51,14 +51,17 @@ drop policy if exists own_update on drives;
 create policy own_update on drives for update
   using (driver_id = auth.uid() and (ended_at is null or ended_at > now() - interval '1 day'))
   with check (driver_id = auth.uid());
--- The end time must be a real one: after the start and not in the future (10 minutes for phone clocks).
--- Otherwise a far-future end would keep the drive open for edits and points.
+-- The end time must be a real one. A phone clock a little fast is clamped to now (never refused, so a
+-- drive's end is never set aside); a far-future end (over 1 day) or one well before the start is refused,
+-- since it would keep the drive open for edits and points. finish_drive's fallback (the last point) is clamped too.
 create or replace function drives_end_sane() returns trigger
 language plpgsql set search_path = public as $$
 begin
-  if new.ended_at is distinct from old.ended_at and new.ended_at is not null
-     and (new.ended_at < new.started_at or new.ended_at > now() + interval '10 minutes') then
-    raise exception '終了時刻が正しくありません' using errcode = '22007';
+  if new.ended_at is distinct from old.ended_at and new.ended_at is not null then
+    if new.ended_at > now() + interval '1 day' or new.ended_at < new.started_at - interval '1 hour' then
+      raise exception '終了時刻が正しくありません' using errcode = '22007';
+    end if;
+    new.ended_at := greatest(new.started_at, least(new.ended_at, now()));
   end if;
   return new;
 end $$;
@@ -69,7 +72,7 @@ create trigger drives_end_sane before update of ended_at on drives for each row 
 -- The policy checks ownership only. Timing is handled row by row in a trigger that drops a stray point
 -- instead of failing: one point with a stale timestamp (a cached first GPS fix) must never make the
 -- server refuse a whole batch and lose the drive. Dropped points are counted on the drive.
-alter table drives add column if not exists points_dropped int not null default 0;
+alter table drives add column if not exists points_dropped int not null default 0;   -- a rough count: a resent batch counts again
 drop policy if exists pts_insert on drive_points;
 create policy pts_insert on drive_points for insert with check (exists (
   select 1 from drives d where d.id = drive_points.drive_id and d.driver_id = auth.uid()));
