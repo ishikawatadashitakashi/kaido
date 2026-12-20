@@ -1,0 +1,169 @@
+-- Kaidō Fleet: sample month v2, driven on real Shinagawa streets (made by tools/seedgen/gen.py).
+-- The data itself comes from fleet/demo-data.json; fleet/demo.html sends it here one day at a time,
+-- signed in as a manager. Everything is made up: vans, drivers, checks, drives.
+-- Safe to run more than once.
+
+create or replace function fleet_demo2_clear() returns text
+language plpgsql security definer set search_path = public as $$
+declare co uuid := my_company(); vs uuid[]; n int;
+begin
+  if not is_manager() then raise exception '管理者のみ操作できます'; end if;
+  select array_agg(id) into vs from vehicles where company_id = co and (model = 'サンプル' or plate like '品川 480 さ %');
+  if vs is null then
+    delete from members m where m.company_id = co and m.role = 'driver'
+      and not exists (select 1 from auth.users u where u.id = m.user_id)
+      and not exists (select 1 from checks c where c.driver_id = m.user_id)
+      and not exists (select 1 from drives d where d.driver_id = m.user_id);
+    delete from locations where company_id = co and (name like '%丁目 自販機%' or name ~ '^S-[0-9]{3} ');
+    return 'done';
+  end if;
+  -- drives go in small batches (each takes its GPS points with it) so no call runs long
+  delete from drives where id in (select id from drives where vehicle_id = any(vs) limit 25);
+  get diagnostics n = row_count;
+  if n > 0 then return 'more'; end if;
+  delete from alerts where vehicle_id = any(vs);
+  delete from speed_events where vehicle_id = any(vs);
+  delete from daily_reports where vehicle_id = any(vs);
+  delete from fuel_logs where vehicle_id = any(vs);
+  delete from stops where vehicle_id = any(vs);
+  delete from checks where vehicle_id = any(vs);
+  delete from vehicles where id = any(vs);
+  return 'more';
+end $$;
+
+create or replace function fleet_demo2_begin(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  co uuid := my_company(); ofc uuid; day0 date := (now() at time zone 'Asia/Tokyo')::date;
+  vans jsonb := '[]'; drivers jsonb := '[]'; locs jsonb := '[]'; x jsonb; i int; nid uuid; did uuid;
+begin
+  if not is_manager() then raise exception '管理者のみ操作できます'; end if;
+  if exists (select 1 from vehicles where company_id = co and model = 'サンプル') then raise exception '先に消してください'; end if;
+  select offices.id into ofc from offices where company_id = co order by created_at limit 1;
+  update offices set name = '品川営業所', depot = st_point((p->'depot'->>0)::float8, (p->'depot'->>1)::float8)::geography where offices.id = ofc;
+  for x, i in select e, o from jsonb_array_elements(p->'machines') with ordinality t(e, o) loop
+    insert into locations (company_id, office_id, name, position, radius_m)
+    values (co, ofc, x->>2, st_point((x->>0)::float8, (x->>1)::float8)::geography, 60) returning locations.id into nid;
+    locs := locs || to_jsonb(nid);
+  end loop;
+  for x in select e from jsonb_array_elements(p->'vans') t(e) loop
+    insert into vehicles (company_id, office_id, name, plate, ink, model, odometer_km, shaken_due, periodic_inspection_due, insurance_due)
+    values (co, ofc, x->>'name', x->>'plate', x->>'ink', 'サンプル', (x->>'odo')::numeric,
+            day0 + (x->>'shaken')::int, day0 + (x->>'periodic')::int, day0 + (x->>'insurance')::int)
+    returning vehicles.id into nid;
+    did := gen_random_uuid();
+    insert into members (user_id, company_id, office_id, role, display_name) values (did, co, ofc, 'driver', x->>'driver');
+    vans := vans || to_jsonb(nid); drivers := drivers || to_jsonb(did);
+  end loop;
+  return jsonb_build_object('vans', vans, 'drivers', drivers, 'locs', locs);
+end $$;
+
+create or replace function fleet_demo2_day(p jsonb, ids jsonb) returns int
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  co uuid := my_company(); mgr uuid := auth.uid();
+  d int := (p->>'d')::int; day0 date := (now() at time zone 'Asia/Tokyo')::date;
+  base timestamptz := ((day0 - (p->>'d')::int)::timestamp) at time zone 'Asia/Tokyo';
+  r jsonb; s jsonb; e jsonb; v int; van uuid; drv uuid; dr uuid; ch uuid; t0 timestamptz;
+  note text; key text; made int := 0; nstops int; p0 jsonb; depot geography;
+begin
+  if not is_manager() then raise exception '管理者のみ操作できます'; end if;
+  select o.depot into depot from offices o where o.company_id = co order by created_at limit 1;
+  for r in select x from jsonb_array_elements(p->'runs') t(x) loop
+    v := (r->>'v')::int; van := (ids->'vans'->>v)::uuid; drv := (ids->'drivers'->>v)::uuid;
+    t0 := base + make_interval(secs => (r->>'pre')::int);
+    continue when t0 > now();
+    note := r->>'insp';
+    key := case when note like '%空気圧%' then 'tyres' when note like '%ウォッシャー%' then 'fluids' when note like '%ランプ%' then 'lights'
+                when note like '%ワイパー%' then 'wipers' when note like '%ミラー%' then 'mirrors' else 'warning' end;
+    ch := gen_random_uuid();
+    insert into checks (id, company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, feeling_ok, inspection, inspection_ok, confirmed_by, confirmed_at, instruction)
+    values (ch, co, van, drv, 'pre', t0, (r->>'method')::check_method, (r->>'alc')::numeric, true,
+            case when note is null then '{}'::jsonb else jsonb_build_object(key, 'ng', 'note', note) end, note is null,
+            case when d > 0 then mgr end, case when d > 0 then t0 + interval '3 minutes' end,
+            case when (r->>'alc')::numeric > 0 and d > 0 then '本日の運転禁止。帰宅を指示。'
+                 when note is not null and d > 0 then '出発前に整備担当が確認、運行可。' end);
+    if (r->>'alc')::numeric > 0 then
+      if d > 0 then update vehicles set locked_reason = null, locked_at = null where id = van; end if;
+      made := made + 1;
+      continue;
+    end if;
+
+    dr := gen_random_uuid(); p0 := r->'p0';
+    insert into drives (id, company_id, vehicle_id, driver_id, client_id, started_at, ended_at, distance_m)
+    values (dr, co, van, drv, dr, base + make_interval(secs => (p0->>0)::int), base + make_interval(secs => (r->>'back')::int), (r->>'meters')::numeric);
+
+    insert into drive_points (drive_id, t, position, speed_kmh, h_accuracy_m)
+    select dr, base + make_interval(secs => (p0->>0)::int + sum(u.dt) over w),
+           st_point(((p0->>1)::bigint + sum(u.dx) over w) / 1e6, ((p0->>2)::bigint + sum(u.dy) over w) / 1e6)::geography,
+           u.sp, 5 + (u.i % 7)
+    from unnest(array(select jsonb_array_elements_text(r->'dt')::int), array(select jsonb_array_elements_text(r->'dx')::bigint),
+                array(select jsonb_array_elements_text(r->'dy')::bigint), array(select jsonb_array_elements_text(r->'sp')::real))
+         with ordinality u(dt, dx, dy, sp, i)
+    window w as (order by u.i)
+    on conflict do nothing;
+
+    update drives set route = (select st_simplify(st_makeline(position::geometry order by t), 0.00003)::geography from drive_points where drive_id = dr)
+    where id = dr;
+
+    nstops := 0;
+    for s in select x from jsonb_array_elements(r->'stops') t(x) loop
+      insert into stops (drive_id, company_id, vehicle_id, driver_id, location_id, position, arrived_at, left_at)
+      values (dr, co, van, drv,
+              case when (s->>0)::int >= 0 then (ids->'locs'->>((s->>0)::int))::uuid end,
+              coalesce((select position from drive_points where drive_id = dr and t >= base + make_interval(secs => (s->>1)::int) order by t limit 1), depot),
+              base + make_interval(secs => (s->>1)::int), base + make_interval(secs => (s->>2)::int));
+      if (s->>0)::int >= 0 then nstops := nstops + 1; end if;
+    end loop;
+
+    for e in select x from jsonb_array_elements(r->'speed') t(x) loop
+      insert into speed_events (company_id, drive_id, vehicle_id, driver_id, started_at, ended_at, road_name, limit_kmh, max_speed_kmh, path)
+      select co, dr, van, drv, min(q.t), max(q.t), e->>'road', (e->>'limit')::int, (e->>'max')::real,
+             st_makeline(q.position::geometry order by q.t)::geography
+      from (select t, position from drive_points where drive_id = dr order by t offset (e->>'i0')::int limit (e->>'i1')::int - (e->>'i0')::int + 1) q
+      having count(*) > 1;
+    end loop;
+
+    insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, method, alcohol_mg_per_l, confirmed_by, confirmed_at)
+    values (co, van, drv, 'post', base + make_interval(secs => (r->>'post')::int), (r->>'method')::check_method, 0,
+            case when d > 0 then mgr end, case when d > 0 then base + make_interval(secs => (r->>'post')::int) + interval '4 minutes' end);
+
+    if jsonb_typeof(r->'fuel') = 'array' then
+      insert into fuel_logs (company_id, vehicle_id, driver_id, filled_at, litres, yen, odometer_km)
+      values (co, van, drv, base + make_interval(secs => (r->'fuel'->>0)::int), (r->'fuel'->>1)::numeric,
+              round((r->'fuel'->>1)::numeric * 174), (r->>'odo_end')::numeric - (r->>'meters')::numeric / 2000);
+    end if;
+
+    insert into daily_reports (company_id, vehicle_id, driver_id, day, out_at, back_at, distance_m, stop_count, odometer_start_km, odometer_end_km, note, submitted_at)
+    values (co, van, drv, day0 - d, base + make_interval(secs => (p0->>0)::int), base + make_interval(secs => (r->>'back')::int),
+            (r->>'meters')::numeric, nstops, round((r->>'odo_end')::numeric - (r->>'meters')::numeric / 1000), (r->>'odo_end')::numeric,
+            case when (v + d) % 9 = 0 then '補充完了。コイン詰まり1台、対応済み。' when (v + d) % 13 = 0 then '売切れ多め。次回は多めに積む。' end,
+            base + make_interval(secs => (r->>'post')::int) + interval '9 minutes')
+    on conflict (driver_id, vehicle_id, day) do nothing;
+    made := made + 1;
+  end loop;
+  return made;
+end $$;
+
+create or replace function fleet_demo2_end() returns text
+language plpgsql security definer set search_path = public as $$
+declare co uuid := my_company(); mgr uuid := auth.uid(); day0 date := (now() at time zone 'Asia/Tokyo')::date;
+begin
+  if not is_manager() then raise exception '管理者のみ操作できます'; end if;
+  update alerts a set created_at = c.checked_at from checks c where a.ref_id = c.id and a.company_id = co;
+  update alerts set resolved_at = created_at + interval '20 minutes', resolved_by = mgr
+  where company_id = co and (created_at at time zone 'Asia/Tokyo')::date < day0 and resolved_at is null;
+  insert into alerts (company_id, kind, vehicle_id, driver_id, ref_id, title, body, created_at)
+  select co, 'speeding', se.vehicle_id, se.driver_id, se.id,
+         format('%s %s %s km/h（制限%s）', v.name, se.road_name, round(se.max_speed_kmh), se.limit_kmh),
+         format('%s から %s 秒超過', to_char(se.started_at at time zone 'Asia/Tokyo', 'HH24:MI'), extract(epoch from se.ended_at - se.started_at)::int),
+         se.started_at
+  from speed_events se join vehicles v on v.id = se.vehicle_id
+  where se.company_id = co and not exists (select 1 from alerts a where a.ref_id = se.id);
+  update alerts set resolved_at = created_at + interval '1 hour', resolved_by = mgr
+  where company_id = co and kind = 'speeding' and (created_at at time zone 'Asia/Tokyo')::date < day0 and resolved_at is null;
+  return 'ok';
+end $$;
+
+revoke execute on function fleet_demo2_clear(), fleet_demo2_begin(jsonb), fleet_demo2_day(jsonb, jsonb), fleet_demo2_end() from public, anon;
+grant execute on function fleet_demo2_clear(), fleet_demo2_begin(jsonb), fleet_demo2_day(jsonb, jsonb), fleet_demo2_end() to authenticated;
