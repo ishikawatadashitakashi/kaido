@@ -982,7 +982,8 @@ async function showSite(id) {
   siteSel = id; document.querySelectorAll("#stable tr[data-s]").forEach(r => r.classList.toggle("sel", r.dataset.s === id));
   const s = await api.site(id); if (!s) return;
   const old = e => e.installed_on && (new Date().getFullYear() - +e.installed_on.slice(0, 4)) >= 10;
-  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="mut">${esc(s.code || "")}</span></div>
+  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="row"><span class="mut">${esc(s.code || "")}</span><button class="btn ghost sm" data-print title="機器台帳と訪問の履歴を、お客様に渡せる1枚にして印刷します">印刷</button></span></div>
+    <p class="ponly">${esc($("office").textContent)}　${new Date().toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric" })}現在</p>
     <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt>現場メモ</dt><dd>${esc(s.access_note)}</dd>` : ""}</dl>
     <h3 class="railh">機器台帳</h3>
     <table class="eq"><thead><tr><th>機器</th><th>設置</th><th>前回</th><th class="num">修理</th></tr></thead><tbody>${s.equipment.map(e => `<tr><td>${esc(e.model || e.kind)}${old(e) && e.repairs_90d >= 2 ? ` <span class="pill late">入れ替え提案</span>` : ""}<small class="mut" style="display:block">製造番号 ${esc(e.serial || "—")}</small></td><td class="${old(e) ? "wa" : ""}">${e.installed_on ? e.installed_on.slice(0, 7).replace("-", "年") + "月" : "—"}</td><td>${e.last ? md(localDay(new Date(e.last))) : "—"}</td><td class="num${e.repairs_90d >= 2 ? " wa" : ""}">${e.repairs_90d}</td></tr>`).join("")}</tbody></table>
@@ -991,6 +992,9 @@ async function showSite(id) {
       <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} ${esc(v.driver || "")}` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<br>${esc(v.note)}` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
 }
 $("stable").addEventListener("click", e => { const r = e.target.closest("tr[data-s]"); if (r) showSite(r.dataset.s); });
+// 現場の印刷: only this card goes on paper (機器台帳 + 訪問の履歴), for the customer's own file.
+$("sdetail").addEventListener("click", e => { if (!e.target.closest("[data-print]")) return; document.body.classList.add("psite"); print(); });
+addEventListener("afterprint", () => document.body.classList.remove("psite"));
 const views = { today: loadToday, jobs: loadJobs, sites: loadSites, roll: loadRoll, vehicles: loadVehicles, settings: loadSettings, insights: loadInsights, records: loadRecords, team: loadTeam };
 function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
