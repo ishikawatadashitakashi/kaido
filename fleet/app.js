@@ -15,7 +15,7 @@ const byVan = (a, b) => vanNo(a.name ?? a.vehicle) - vanNo(b.name ?? b.vehicle);
 const daysTo = s => Math.round((new Date(s + "T00:00:00") - new Date(localDay() + "T00:00:00")) / 864e5);
 
 // ---------- data ----------
-const api = {
+const api0 = {
   async me() {
     if (!live) return { name: D.me, office: D.office, invite: D.invite };
     const { data: { user } } = await sb.auth.getUser();
@@ -80,6 +80,9 @@ const api = {
     else { const { error } = await sb.rpc("resolve_alert", { alert_id: alert.id, note }); if (error) throw error; }
   }
 };
+// Without a server (sample mode) only the calls that know the sample data run; the rest come back empty.
+const api = new Proxy(api0, { get: (t, k) => { const f = t[k]; if (typeof f !== "function") return f;
+  return (...a) => (!live && !f.toString().includes("!live")) ? Promise.resolve([]) : f.apply(t, a); } });
 
 // ---------- map ----------
 let map, tracks = [], speed = [], sel = null, board = [];
@@ -505,7 +508,16 @@ function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   document.querySelectorAll(".view").forEach(s => s.hidden = s.id !== "v-" + v);
   document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
-  views[v]().catch(err => console.error(err));
+  // Loading: a thin bar under the top bar. Error: a line in the view with a retry, never a blank page.
+  const sec = $("v-" + v); sec.querySelector(".loaderr")?.remove();
+  document.body.classList.add("busy");
+  views[v]().catch(err => {
+    console.error(err);
+    const p = document.createElement("p"); p.className = "loaderr";
+    p.innerHTML = `読み込めませんでした。電波やログインを確かめてください。<button class="btn ghost">もう一度</button>`;
+    p.querySelector("button").onclick = route;
+    sec.prepend(p);
+  }).finally(() => document.body.classList.remove("busy"));
   if (v === "today" && map) setTimeout(() => map.resize(), 0);
 }
 addEventListener("hashchange", route);
