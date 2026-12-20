@@ -367,4 +367,16 @@ a.spot{text-decoration:none;color:inherit}a.spot:hover b{text-decoration:underli
  #v-today .mapwrap{height:440px}
 }
 @media (max-width:820px){ .nav{position:static;height:auto} }
-.jobs .jm{height:280px;min-height:0}
+.jobs .jm{height:380px;min-height:0}
+/* Big map: full width on top, the van board and the to-do list under it */
+.today .side{display:contents}
+.today>.side>.mapwrap{grid-area:map}
+.today>.boardcard{grid-area:board}
+.today>.side>.rail{grid-area:rail}
+.today{grid-template-areas:"map" "rail" "board"}
+#v-today .today>.side>.mapwrap{height:max(520px,64vh)}
+@media (min-width:1150px){
+ .today{grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);grid-template-areas:"map map" "board rail";align-items:start}
+ #v-today .today>.side>.mapwrap{height:max(560px,calc(100vh - 300px))}
+}
+@media (max-width:820px){ #v-today .today>.side>.mapwrap{height:62vh} }
