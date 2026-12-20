@@ -135,6 +135,13 @@ begin
               round((r->'fuel'->>1)::numeric * 174), (r->>'odo_end')::numeric - (r->>'meters')::numeric / 2000);
     end if;
 
+    if jsonb_typeof(r->'plan') = 'object' then
+      insert into route_plans (company_id, vehicle_id, day, actual_m, best_m, best_route)
+      values (co, van, day0 - d, (r->'plan'->>'actual_m')::numeric, (r->'plan'->>'best_m')::numeric,
+              st_makeline(array(select st_point((bp.j->>0)::float8, (bp.j->>1)::float8) from jsonb_array_elements(r->'plan'->'best') bp(j)))::geography)
+      on conflict (vehicle_id, day) do nothing;
+    end if;
+
     insert into daily_reports (company_id, vehicle_id, driver_id, day, out_at, back_at, distance_m, stop_count, odometer_start_km, odometer_end_km, note, submitted_at)
     values (co, van, drv, day0 - d, base + make_interval(secs => (p0->>0)::int), base + make_interval(secs => (r->>'back')::int),
             (r->>'meters')::numeric, nstops, round((r->>'odo_end')::numeric - (r->>'meters')::numeric / 1000), (r->>'odo_end')::numeric,
