@@ -1026,6 +1026,7 @@ else if (demo) {
   $("demo-note").innerHTML = `<b>体験モード</b>サンプル会社のデータです。自由に操作できますが、変更は保存されません。<button class="link" id="demoend">体験を終える</button>`;
   $("demoend").onclick = () => { sessionStorage.removeItem("kfDemo"); location.href = location.pathname; };
   $("signout").hidden = false; $("signout").textContent = "体験を終える";
+  document.querySelectorAll('a[href="check.html"]').forEach(a => { a.href = "check.html?demo"; });
   $("signout").addEventListener("click", () => $("demoend").click());
   start();
 }
