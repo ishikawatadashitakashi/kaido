@@ -4,7 +4,7 @@
 (() => {
   if (new URLSearchParams(location.search).has("demo")) sessionStorage.setItem("kfDemo", "1");
   if (sessionStorage.getItem("kfDemo") !== "1") return;
-  const BASE = Date.parse("2026-12-19T19:30:00+09:00"), t0 = Date.now(), Real = Date;
+  const BASE = Date.parse("2026-12-18T10:40:00+09:00"), t0 = Date.now(), Real = Date;
   class Frozen extends Real {
     constructor(...a) { if (a.length) super(...a); else super(BASE + (Real.now() - t0)); }
     static now() { return BASE + (Real.now() - t0); }

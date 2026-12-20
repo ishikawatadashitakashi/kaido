@@ -193,7 +193,7 @@ function renderToday() {
   const kp = (ja, en, val, unit, cap, warn) => `<div class="${warn ? "w" : ""}"><dl><dt>${ja}</dt><dd>${val}${unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("kpis").innerHTML =
     kp("乗車前点検", "", `${checked}`, `/ ${n}台`, board.length ? `未実施 ${n - checked}台${resting ? `・休み ${resting}台` : ""}` : "車両なし", n && checked < n && isToday()) +
-    kp("要確認", "", `${needs.length}`, "件", "アルコール・点検・速度", needs.length > 0) +
+    kp("要確認", "", `${needs.length + rollN}`, "件", rollN ? `点呼の確認 ${rollN}件・アラート ${needs.length}件` : "アルコール・点検・速度", needs.length + rollN > 0) +
     kp("走行距離", "", km.toFixed(1), "km", `${board.length}台中 ${driving}台が運行`) +
     kp("30日以内の期限", "", `${dues.length}`, "件", "車検・点検・保険・検知器", dues.length > 0);
   // The one finding, under the title
@@ -206,8 +206,9 @@ function renderToday() {
     : !isToday() ? `${n}台が運行、${resting}台が休み。走行 ${km.toFixed(1)} km。`
     : late.length && new Date().getHours() >= 9 ? `<b>乗車前点検が未実施: ${late.map(b => esc(b.vehicle)).join("、")}</b>`
     : `本日の点検はすべて問題ありません。${resting ? `休み ${resting}台。` : ""}`;
-  $("alerts").innerHTML = needs.length ? needs.map(a => `<div><div><b>${esc(a.title)}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
-    : `<p class="empty">確認待ちはありません。</p>`;
+  const rollRow = rollN ? `<div><div><b>点呼の確認待ち ${rollN}件</b><p>乗車前・乗車後チェックに安全運転管理者の確認が必要です。</p></div><a class="btn" href="#roll">確認する</a></div>` : "";
+  $("alerts").innerHTML = rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(a.title)}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
+    : rollN ? "" : `<p class="empty">確認待ちはありません。</p>`);
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日過ぎています` : `${md(d.date)}まで・あと${d.n}日`) : "上限に近づいています"}</p></div><a class="btn ghost" href="${d.href || "#vehicles"}">${d.href === "#team" ? "管理者" : d.href ? "検知器" : "車両"}</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内の期限はありません。" : "車両を追加すると車検・点検・保険の期限がここに出ます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
@@ -310,17 +311,18 @@ $("fform").addEventListener("submit", async e => {
 });
 
 // ---------- 点呼: confirmation queue ----------
-let pend = [];
+let pend = [], rollN = 0;
 async function rollBadge() {
   const to = localDay(), f = new Date(); f.setDate(f.getDate() - 30);
   const n = (await api.pending(localDay(f), to).catch(() => [])).length;
   $("rollbadge").hidden = !n; $("rollbadge").textContent = n;
+  if (n !== rollN) { rollN = n; if (!location.hash || location.hash === "#today") renderToday(); }
 }
 async function loadRoll() {
   const to = localDay(), f = new Date(); f.setDate(f.getDate() - 30); const from = localDay(f);
   const [p, miss] = await Promise.all([api.pending(from, to), api.missing(from, to)]);
   const flagged = p.filter(r => r.flagged); pend = p.filter(r => !r.flagged);
-  $("rollbadge").hidden = !p.length; $("rollbadge").textContent = p.length;
+  $("rollbadge").hidden = !p.length; $("rollbadge").textContent = p.length; rollN = p.length;
   $("flagged").innerHTML = flagged.map((r, i) => `<div><div><b><span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}　${esc(r.driver)}　${KIND[r.kind]}</b><p>${esc(when(r.checked_at))}・${r.alcohol_mg_per_l > 0 ? `アルコール ${Number(r.alcohol_mg_per_l).toFixed(2)} mg/L` : !r.feeling_ok ? "体調不良の申告" : `点検: ${esc(r.note || "要確認")}`}</p></div>${r.own ? `<span class="mut">自分のチェックは副管理者が確認</span>` : `<button class="btn" data-f="${i}">確認して記録</button>`}</div>`).join("") || `<p class="empty">問題のあるチェックはありません。</p>`;
   $("flagged").onclick = e => { const b = e.target.closest("button[data-f]"); if (!b) return; const r = flagged[+b.dataset.f];
     const kind = r.alcohol_mg_per_l > 0 ? "alcohol" : "inspection";
