@@ -19,7 +19,7 @@ alter table company_hooks add column if not exists window_n int not null default
 alter table company_hooks add column if not exists held int not null default 0;
 
 -- The dashboard's address, in one place (it changes when the site moves to its own domain).
-create or replace function fleet_url() returns text language sql immutable as $$
+create or replace function fleet_url() returns text language sql stable as $$
   select 'https://ishikawatadashitakashi.github.io/kaido/fleet/'::text;
 $$;
 alter table company_hooks enable row level security;   -- no policies: only the functions below touch it
@@ -95,8 +95,9 @@ grant execute on function lineworks_test() to authenticated;
 
 -- Each new alert. Runs after the wording trigger. Never blocks the insert.
 -- * Sample loads and bulk seeding (fleet.seeding) never post.
--- * At most 10 posts per company per 10 minutes; the rest are counted and the next post after the window
---   says how many were held back, so a burst never floods the room or hits LINE WORKS' limits.
+-- * At most 10 posts per company per 10 minutes; the rest are counted and a summary goes out when the
+--   window ends (next alert, or the 10-minute pg_cron sweep below), so a burst never floods the room.
+--   アルコール検知 and pin_lock are never held.
 -- * Room members may not all be managers, so by default the post names only the van and what happened,
 --   not the person or the reading. 設定 can turn names on.
 create or replace function alerts_lineworks() returns trigger
@@ -107,7 +108,10 @@ begin
   begin
     select * into h from company_hooks where company_id = new.company_id for update;
     if h.lineworks_url is null then return new; end if;
-    if h.window_start is null or h.window_start < now() - interval '10 minutes' then
+    -- アルコール検知 and a locked PIN always go out at once and never use up the cap.
+    if new.kind in ('alcohol', 'pin_lock') then
+      null;
+    elsif h.window_start is null or h.window_start < now() - interval '10 minutes' then
       if h.held > 0 then
         perform lineworks_send(new.company_id, 'Kaidō Fleet', format('直前の10分間に、ほか%s件のお知らせがありました。ダッシュボードで確認してください。', h.held));
       end if;
@@ -142,3 +146,25 @@ end $$;
 revoke all on function alerts_lineworks() from public, anon, authenticated;
 drop trigger if exists alerts_lineworks on alerts;
 create trigger alerts_lineworks after insert on alerts for each row execute function alerts_lineworks();
+
+-- Held-back alerts are announced even if no new alert comes: every 10 minutes, any company whose window
+-- has ended with something held gets one summary post.
+create or replace function lineworks_flush() returns int
+language plpgsql security definer set search_path = public as $$
+declare h record; n int := 0;
+begin
+  for h in select company_id, held from company_hooks
+            where lineworks_url is not null and held > 0 and window_start < now() - interval '10 minutes' for update skip locked loop
+    perform lineworks_send(h.company_id, 'Kaidō Fleet', format('直前の10分間に、ほか%s件のお知らせがありました。ダッシュボードで確認してください。', h.held));
+    update company_hooks set held = 0, window_start = null, window_n = 0 where company_id = h.company_id;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function lineworks_flush() from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'fleet-lineworks-flush';
+    perform cron.schedule('fleet-lineworks-flush', '*/10 * * * *', 'select public.lineworks_flush()');
+  end if;
+end $$;

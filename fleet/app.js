@@ -1126,7 +1126,7 @@ else {
   const el = id => document.getElementById(id);
   const say = h => {
     const on = !!(h && h.on); el("lwnames").checked = !!(h && h.names);
-    const last = !on || !h.last_at ? "" : h.last >= 200 && h.last < 300 ? "　前回の送信：成功" : h.last ? `　前回の送信：失敗（${h.last}）。URLを確認してください` : h.last_err ? `　前回の送信：失敗（${h.last_err}）` : "";
+    const last = !on || !h.last_at ? "" : h.last >= 200 && h.last < 300 ? "　前回の送信：成功" : h.last ? `　前回の送信：失敗（${h.last}）。URLを確認してください` : h.last_err ? `　前回の送信：失敗（${h.last_err}）` : `　最後の送信：${new Date(h.last_at).toLocaleString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}（結果は確認できません）`;
     el("lwrule").textContent = !on ? "まだ設定されていません。" : `送信先：…${h.tail}　新しいお知らせはこのトークルームにも届きます（期限のお知らせは除く・10分に10件まで）。${h.names ? "名前と測定値も送ります。" : "号車と内容だけを送ります。"}${last}`;
     el("lwtest").disabled = el("lwoff").disabled = !on; };
   const load = async () => { if (demo) return say({ on: false }); const { data } = await sb.rpc("lineworks_hook"); say(data); };
