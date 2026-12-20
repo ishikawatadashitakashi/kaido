@@ -6,73 +6,87 @@
 <meta name="robots" content="noindex">
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;1,6..72,400&family=Inter:wght@400;600&family=Noto+Serif+JP:wght@500&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
 <link href="style.css" rel="stylesheet">
 </head>
 <body>
-<header class="top">
- <div class="brand"><b>Kaidō Fleet</b><span id="office">品川営業所</span></div>
- <nav id="tabs" class="scroll" aria-label="Views">
-  <a href="#today" data-v="today">今日 <small>Today</small></a>
-  <a href="#vehicles" data-v="vehicles">車両 <small>Vans</small></a>
-  <a href="#records" data-v="records">記録 <small>Records</small></a>
-  <a href="#team" data-v="team">メンバー <small>Team</small></a>
+<!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
+     Sheet content: 24px padding. Today grid: 1fr + 384px rail, 24px gap. At 1440: 1440-228-8 = 1204 sheet, 1156 inside, main 748. -->
+<aside class="nav">
+ <a class="mark" href="#today" aria-label="Kaidō Fleet">
+  <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--text)"/><path d="M7 24c4-1 5-6 9-8s8-1 9-8" fill="none" stroke="#2F5D8A" stroke-width="3" stroke-linecap="round"/><circle cx="7" cy="24" r="2.6" fill="var(--sheet)"/><circle cx="25" cy="8" r="2.6" fill="#4E8A5A"/></svg>
+  <span><b>Kaidō Fleet</b><em id="office">本社</em></span>
+ </a>
+ <nav id="tabs" aria-label="画面">
+  <a href="#today" data-v="today"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5 6 3l4 7 2-3 2 6.5"/></svg>今日<small>Today</small></a>
+  <a href="#vehicles" data-v="vehicles"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11V5.5h8l2.5 2.5h2.5V11M4 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm8 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/></svg>車両<small>Vans</small></a>
+  <a href="#records" data-v="records"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM6 8h4.5M6 11h4.5"/></svg>記録<small>Records</small></a>
+  <a href="#team" data-v="team"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.5 14c.4-2.6 2.2-4 4.5-4s4.1 1.4 4.5 4M11 3a2.3 2.3 0 0 1 0 4.4M12.5 10.3c1.2.5 1.9 1.7 2.1 3.2"/></svg>メンバー<small>Team</small></a>
  </nav>
- <div class="who"><span id="clock"></span> <span id="user"></span> <button id="signout" class="ghost" hidden>ログアウト</button></div>
-</header>
+ <div class="me"><span class="av" id="avatar"></span><span><b id="user"></b><button id="signout" class="link" hidden>ログアウト · Sign out</button></span></div>
+</aside>
+<header class="bar"><span id="clock"></span><span id="fresh"></span></header>
 <p id="demo-note" class="demo" hidden>サンプルデータで表示中 · Showing sample data. Connect the server in config.js to use real data.</p>
 
-<main>
+<main class="sheet">
  <section id="v-today" class="view">
+  <div class="title">
+   <div><h1>今日の運行 <span>Today</span></h1><p id="finding" class="sub"></p></div>
+   <a class="btn" id="todo" href="#vehicles" hidden>車両を追加 · Add a van</a>
+  </div>
+  <div class="kp" id="kpis"></div>
   <div class="today">
-   <div class="mapwrap">
-    <div id="map" role="img" aria-label="Fleet map of today's routes"></div>
-    <div class="chips scroll" id="chips"></div>
-    <div class="replay" id="replay" hidden>
-     <button id="play" aria-label="Play">▶</button>
-     <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Replay time">
-     <span id="rtime">--:--</span>
+   <div class="maincol">
+    <div class="card mapwrap">
+     <div id="map" role="img" aria-label="今日のルート · Today's routes"></div>
+     <div class="chips scroll" id="chips"></div>
+     <div class="replay" id="replay" hidden>
+      <button id="play" class="icon" aria-label="再生 · Play"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg></button>
+      <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Replay time">
+      <span id="rtime">--:--</span>
+     </div>
+    </div>
+    <div class="card">
+     <div class="ch"><h2>点検と運行 <span>Checks and driving</span></h2><span class="mut" id="boardcount"></span></div>
+     <div class="scroll"><table id="board"><thead><tr><th>車両</th><th>ドライバー</th><th class="num">乗車前 mg/L</th><th>日常点検</th><th class="num">乗車後 mg/L</th><th class="day">一日 6–22時</th><th class="num">走行</th></tr></thead><tbody></tbody></table></div>
     </div>
    </div>
-   <aside class="side">
-    <div class="kp" id="kpis"></div>
-    <h2>要確認 <small>Needs you</small></h2>
-    <div id="alerts"></div>
-    <h2>今日の点検 <small>Today's checks</small></h2>
-    <div class="scroll"><table id="board"><thead><tr><th>車両</th><th>ドライバー</th><th>乗車前</th><th>点検</th><th>乗車後</th><th>走行</th></tr></thead><tbody></tbody></table></div>
-   </aside>
+   <div class="rail">
+    <h2>要確認 <span>Needs you</span></h2>
+    <div class="card list" id="alerts"></div>
+    <h2>期限が近い <span>Due soon</span></h2>
+    <div class="card list" id="dues"></div>
+   </div>
   </div>
  </section>
 
  <section id="v-vehicles" class="view" hidden>
-  <h1>車両 <small>Vans and due dates</small></h1>
-  <form id="vform" class="row">
+  <div class="title"><div><h1>車両 <span>Vans</span></h1><p class="sub">車検・定期点検・保険の期限は30日前からお知らせします。 Due dates are flagged 30 days ahead.</p></div></div>
+  <form id="vform" class="card form">
    <label>車両名 · Name<input id="vname" placeholder="12号車" required></label>
    <label>ナンバー · Plate<input id="vplate" placeholder="品川 480 あ 12-34"></label>
    <label>車検 · Shaken<input id="vshaken" type="date"></label>
    <label>定期点検 · 12-month<input id="vperiodic" type="date"></label>
-   <button>追加 · Add van</button>
+   <button class="btn">追加 · Add van</button>
   </form>
   <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-records" class="view" hidden>
-  <h1>記録 <small>Check records, kept one year</small></h1>
-  <div class="row">
-   <label>From <input type="date" id="from"></label>
-   <label>To <input type="date" id="to"></label>
-   <button id="csv">CSVをコピー · Copy CSV</button>
+  <div class="title"><div><h1>点検記録 <span>Check records</span></h1><p class="sub">アルコールチェックの記録は1年間保存されます。 Kept for one year, as the law asks.</p></div><button class="btn" id="csv">CSVをコピー · Copy CSV</button></div>
+  <div class="toolbar">
+   <label>開始 · From<input type="date" id="from"></label>
+   <label>終了 · To<input type="date" id="to"></label>
    <span id="copied" class="mut"></span>
   </div>
-  <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th>結果 mg/L</th><th>確認者</th><th>指示事項</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-team" class="view" hidden>
-  <h1>メンバー <small>Team</small></h1>
-  <p>ドライバーはアプリで招待コードを入力します。 Drivers join by typing this invite code in the iPhone app.</p>
-  <p class="code" id="invite">--------</p>
+  <div class="title"><div><h1>メンバー <span>Team</span></h1><p class="sub">ドライバーはiPhoneアプリでこの招待コードを入力します。 Drivers type this code in the iPhone app to join.</p></div></div>
+  <div class="invite card"><div><small>招待コード · Invite code</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー · Copy</button></div>
   <div class="scroll"><table id="ttable"><thead><tr><th>名前</th><th>役割</th><th></th></tr></thead><tbody></tbody></table></div>
  </section>
 </main>
@@ -83,7 +97,7 @@
   <p id="cbody" class="mut"></p>
   <label>指示事項 · Instruction<textarea id="cinstr" rows="3" required>本日の運転禁止。帰宅を指示。</textarea></label>
   <label class="chk"><input type="checkbox" id="cunlock"> 車両のロックを解除 · Unlock the van</label>
-  <div class="row end"><button value="cancel" class="ghost" type="button" id="ccancel">キャンセル</button><button value="ok" id="cok">記録する · Record</button></div>
+  <div class="row end"><button value="cancel" class="btn ghost" type="button" id="ccancel">キャンセル</button><button class="btn" value="ok" id="cok">記録する · Record</button></div>
  </form>
 </dialog>
 
@@ -98,7 +112,7 @@
    <label>お名前 · Your name<input id="lname"></label>
   </div>
   <p id="lerr" class="err"></p>
-  <button>ログイン · Sign in</button>
+  <button class="btn">ログイン · Sign in</button>
  </form>
 </dialog>
 
