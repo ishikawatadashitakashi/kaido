@@ -47,9 +47,10 @@ begin
     locs := locs || to_jsonb(nid);
   end loop;
   for x in select e from jsonb_array_elements(p->'vans') t(e) loop
-    insert into vehicles (company_id, office_id, name, plate, ink, model, odometer_km, shaken_due, periodic_inspection_due, insurance_due)
+    insert into vehicles (company_id, office_id, name, plate, ink, model, odometer_km, shaken_due, periodic_inspection_due, insurance_due, rest_days)
     values (co, ofc, x->>'name', x->>'plate', x->>'ink', 'サンプル', (x->>'odo')::numeric,
-            day0 + (x->>'shaken')::int, day0 + (x->>'periodic')::int, day0 + (x->>'insurance')::int)
+            day0 + (x->>'shaken')::int, day0 + (x->>'periodic')::int, day0 + (x->>'insurance')::int,
+            coalesce((select array_agg(e::smallint) from jsonb_array_elements_text(x->'rest') e), '{0}'))
     returning vehicles.id into nid;
     did := gen_random_uuid();
     insert into members (user_id, company_id, office_id, role, display_name) values (did, co, ofc, 'driver', x->>'driver');

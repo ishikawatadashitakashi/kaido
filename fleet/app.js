@@ -8,6 +8,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hm = iso => iso ? new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "—";
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+let day = localDay(), depot = D.depot;
+const isToday = () => day === localDay();
 const daysTo = s => Math.round((new Date(s + "T00:00:00") - new Date(localDay() + "T00:00:00")) / 864e5);
 
 // ---------- data ----------
@@ -19,13 +21,16 @@ const api = {
     const { data: c } = await sb.from("companies").select("invite_code").single();
     return { name: m.display_name, office: m.offices?.name || "", invite: c?.invite_code, role: m.role };
   },
-  async board() { if (!live) return D.board; const { data, error } = await sb.from("today_board").select("*").order("vehicle"); if (error) throw error; return data; },
+  async board() { if (!live) return D.board; const { data, error } = await sb.rpc("day_board", { p_day: day }); if (error) throw error; return data || []; },
+  async depot() { if (!live) return D.depot; const { data } = await sb.rpc("my_depot"); return Array.isArray(data) ? data : D.depot; },
+  async approve(id) { if (!live) return; const { error } = await sb.rpc("approve_report", { report_id: id }); if (error) throw error; },
+  async stats(from, to) { if (!live) return []; const { data } = await sb.rpc("van_stats", { p_from: from, p_to: to }); return data || []; },
   async alerts() { if (!live) return D.alerts.filter(a => !a.done); const { data } = await sb.from("alerts").select("*").is("resolved_at", null).order("created_at", { ascending: false }); return data || []; },
   async tracks() {
     if (!live) return D.tracks.map(t => ({ ...t, points: t.points.map(p => [p.t, p.lon, p.lat, p.v]) }));
-    const { data } = await sb.rpc("day_tracks", { p_day: localDay() }); return (data || []).map(t => ({ ...t, points: t.points || [] }));
+    const { data } = await sb.rpc("day_tracks", { p_day: day }); return (data || []).map(t => ({ ...t, points: t.points || [] }));
   },
-  async speed() { if (!live) return D.speed_events; const { data } = await sb.rpc("day_speed_events", { p_day: localDay() }); return data || []; },
+  async speed() { if (!live) return D.speed_events; const { data } = await sb.rpc("day_speed_events", { p_day: day }); return data || []; },
   async vehicles() { if (!live) return D.vehicles; const { data } = await sb.from("vehicles").select("*").order("name"); return data || []; },
   async records(from, to) {
     if (!live) return D.checks.filter(c => { const d = localDay(new Date(c.checked_at)); return d >= from && d <= to; });
@@ -50,14 +55,14 @@ const api = {
 // ---------- map ----------
 let map, tracks = [], speed = [], sel = null, board = [];
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-const M = dark ? { bg: "#1a1b1c", water: "#101214", road: "#2d2f32", halo: "#151617", depot: "#ececec" }
+const M = dark ? { bg: "#000000", water: "#0b1018", road: "#232327", halo: "#000000", depot: "#f5f5f7" }
                : { bg: "#eceeed", water: "#d3dce2", road: "#ffffff", halo: "#ffffff", depot: "#141516" };
 const paper = M.bg;
 function makeMap() {
   if (!window.maplibregl) return;
   try {
     map = new maplibregl.Map({
-      container: "map", center: D.depot, zoom: 13.4, attributionControl: { compact: true },
+      container: "map", center: depot, zoom: 13.4, attributionControl: { compact: true },
       style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] }
     });
     map.on("error", () => {}); // street tiles may be unreachable; the ink layers still draw
@@ -90,7 +95,7 @@ function drawMap() {
   upsert("speed", fc(sp), { type: "line", paint: { "line-color": "#b4570f", "line-width": 12, "line-opacity": 0.3 }, layout: { "line-cap": "round" } });
   upsert("routes", fc(lines), { type: "line", paint: { "line-color": ["get", "ink"], "line-width": 3, "line-opacity": ["case", ["==", ["get", "on"], 1], 1, 0.12] }, layout: { "line-cap": "round", "line-join": "round" } });
   upsert("heads", fc(heads), { type: "circle", paint: { "circle-radius": 6, "circle-color": ["get", "ink"], "circle-stroke-color": M.halo, "circle-stroke-width": 2, "circle-opacity": ["case", ["==", ["get", "on"], 1], 1, 0.2], "circle-stroke-opacity": ["case", ["==", ["get", "on"], 1], 1, 0.2] } });
-  upsert("depot", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: D.depot } }]), { type: "circle", paint: { "circle-radius": 6, "circle-color": M.halo, "circle-stroke-color": M.depot, "circle-stroke-width": 2.5 } });
+  upsert("depot", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]), { type: "circle", paint: { "circle-radius": 6, "circle-color": M.halo, "circle-stroke-color": M.depot, "circle-stroke-width": 2.5 } });
 }
 function fit() {
   if (!map) return;
@@ -145,43 +150,50 @@ function strip(b) {
   const t = tracks.find(t => t.vehicle_id === b.vehicle_id), p = t?.points || [];
   const run = p.length > 1 ? `<i class="run" style="left:${pos(new Date(p[0][0]).toISOString())}%;width:${Math.max(1, pos(new Date(p[p.length - 1][0]).toISOString()) - pos(new Date(p[0][0]).toISOString()))}%;background:${esc(b.ink)}"></i>` : "";
   const tk = (iso, bad) => iso ? `<i class="tk${bad ? " bad" : ""}" style="left:calc(${pos(iso)}% - 1px)"></i>` : "";
-  return `<span class="strip" title="乗車前 ${hm(b.pre_at)}・乗車後 ${hm(b.post_at)}">${run}${tk(b.pre_at, b.pre_alcohol > 0)}${tk(b.post_at, b.post_alcohol > 0)}<i class="now" style="left:${pos(new Date().toISOString())}%"></i></span>`;
+  return `<span class="strip" title="乗車前 ${hm(b.pre_at)}・乗車後 ${hm(b.post_at)}">${run}${tk(b.pre_at, b.pre_alcohol > 0)}${tk(b.post_at, b.post_alcohol > 0)}${isToday() ? `<i class="now" style="left:${pos(new Date().toISOString())}%"></i>` : ""}</span>`;
 }
 function renderToday() {
-  const n = board.length, checked = board.filter(b => b.pre_at).length;
+  const working = board.filter(b => !b.rest), n = working.length, checked = working.filter(b => b.pre_at).length, resting = board.length - n;
   const needs = alerts.filter(a => a.kind !== "due_date"), dues = dueList();
   const km = board.reduce((s, b) => s + (b.distance_m_today || 0), 0) / 1000, driving = board.filter(b => b.distance_m_today > 0).length;
   const kp = (ja, en, val, unit, cap, warn) => `<div class="${warn ? "w" : ""}"><dl><dt>${ja}</dt><dd>${val}${unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("kpis").innerHTML =
-    kp("乗車前点検", "", `${checked}`, `/ ${n}台`, n ? `未実施 ${n - checked}台` : "車両なし", n && checked < n) +
+    kp("乗車前点検", "", `${checked}`, `/ ${n}台`, board.length ? `未実施 ${n - checked}台${resting ? `・休み ${resting}台` : ""}` : "車両なし", n && checked < n && isToday()) +
     kp("要確認", "", `${needs.length}`, "件", "アルコール・点検・速度", needs.length > 0) +
-    kp("走行距離", "", km.toFixed(1), "km", `${n}台中 ${driving}台が運行`) +
+    kp("走行距離", "", km.toFixed(1), "km", `${board.length}台中 ${driving}台が運行`) +
     kp("30日以内の期限", "", `${dues.length}`, "件", "車検・定期点検・保険", dues.length > 0);
   // The one finding, under the title
-  const alc = needs.find(a => a.kind === "alcohol"), late = board.filter(b => !b.pre_at);
-  $("todo").hidden = n > 0;
-  $("finding").innerHTML = !n ? "まだ車両がありません。車両を追加すると、地図と点検表が動き始めます。"
+  const alc = needs.find(a => a.kind === "alcohol"), late = working.filter(b => !b.pre_at);
+  $("todo").hidden = board.length > 0;
+  $("daytitle").textContent = isToday() ? "今日の運行" : `${md(day)}の運行`;
+  $("finding").innerHTML = !board.length ? "まだ車両がありません。車両を追加すると、地図と点検表が動き始めます。"
     : alc ? `<b>${esc(alc.title)}</b> ${esc(alc.body || "")}`
     : needs.length ? `<b>${needs.length}件の確認待ち</b>　${esc(needs[0].title)}`
+    : !isToday() ? `${n}台が運行、${resting}台が休み。走行 ${km.toFixed(1)} km。`
     : late.length && new Date().getHours() >= 9 ? `<b>乗車前点検が未実施: ${late.map(b => esc(b.vehicle)).join("、")}</b>`
-    : "本日の点検はすべて問題ありません。";
+    : `本日の点検はすべて問題ありません。${resting ? `休み ${resting}台。` : ""}`;
   $("alerts").innerHTML = needs.length ? needs.map(a => `<div><div><b>${esc(a.title)}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">${a.kind === "alcohol" ? "指示を記録" : "確認"}</button></div>`).join("")
     : `<p class="empty">確認待ちはありません。</p>`;
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${md(d.date)}まで・あと${d.n}日</p></div><a class="btn ghost" href="#vehicles">車両</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内の期限はありません。" : "車両を追加すると車検・点検・保険の期限がここに出ます。"}</p>`;
-  $("boardcount").textContent = n ? `${n}台` : "";
+  $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
-  $("board").tBodies[0].innerHTML = n ? board.map(b => `<tr class="click${sel === b.vehicle_id ? " sel" : ""}" data-v="${esc(b.vehicle_id)}">
+  const rep = b => b.rest ? "" : b.approved_at ? `<span class="ok">確認済み</span>` : b.submitted_at ? `<button class="btn ghost sm" data-r="${esc(b.report_id)}">確認</button>` : `<span class="mut">未提出</span>`;
+  $("board").tBodies[0].innerHTML = board.length ? board.map(b => `<tr class="click${sel === b.vehicle_id ? " sel" : ""}" data-v="${esc(b.vehicle_id)}">
     <td><span class="van" style="background:${esc(b.ink)}"></span>${esc(b.vehicle)}${b.locked_reason ? ` <span class="pill">ロック中</span>` : ""}</td>
     <td>${b.driver ? esc(b.driver) : `<span class="mut">—</span>`}</td>
-    <td class="num">${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : `<span class="pill">未実施</span>`}</td>
+    <td class="num">${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">休み</span>` : `<span class="pill">未実施</span>`}</td>
     <td>${b.pre_at ? (b.inspection_ok ? `<span class="ok">良好</span>` : `<span class="pill">要確認</span>`) : `<span class="mut">—</span>`}</td>
     <td class="num">${b.post_at ? mg(b.post_alcohol, b.post_at) : `<span class="mut">—</span>`}</td>
     <td>${strip(b)}</td>
-    <td class="num">${(b.distance_m_today / 1000).toFixed(1)}<small> km</small></td></tr>`).join("")
-    : `<tr><td colspan="7"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
+    <td class="num">${(b.distance_m_today / 1000).toFixed(1)}<small> km</small></td>
+    <td title="${esc(b.note || "")}">${rep(b)}</td></tr>`).join("")
+    : `<tr><td colspan="8"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
 }
-$("board").addEventListener("click", e => { const r = e.target.closest("tr[data-v]"); if (r) $("chips").querySelector(`[data-v="${CSS.escape(r.dataset.v)}"]`)?.click(); });
+$("board").addEventListener("click", async e => {
+  const a = e.target.closest("button[data-r]");
+  if (a) { e.stopPropagation(); a.disabled = true; try { await api.approve(a.dataset.r); await loadToday(); } catch (err) { alertErr(err); a.disabled = false; } return; }
+  const r = e.target.closest("tr[data-v]"); if (r) $("chips").querySelector(`[data-v="${CSS.escape(r.dataset.v)}"]`)?.click(); });
 
 let current = null;
 $("alerts").addEventListener("click", e => {
@@ -199,10 +211,16 @@ $("cform").addEventListener("submit", async e => {
   catch (err) { $("cbody").textContent = "保存できませんでした: " + err.message; }
 });
 
+function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; sel = null; $("replay").hidden = true; cut = Infinity; loadToday().then(() => setTimeout(fit, 50)); }
+$("day").addEventListener("change", e => e.target.value && setDay(e.target.value));
+$("dtoday").addEventListener("click", () => setDay(localDay()));
+const shift = n => { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() + n); setDay(localDay(d)); };
+$("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListener("click", () => shift(1));
 async function loadToday() {
   [board, alerts, tracks, speed, vans] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles()]);
   chips(); renderToday(); drawMap();
-  $("fresh").textContent = `${hm(new Date().toISOString())} 更新・1分ごとに自動更新`;
+  $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新・1分ごとに自動更新` : `${md(day)}の記録`;
+  $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
 }
 
 // ---------- other views ----------
@@ -239,7 +257,18 @@ $("vform").addEventListener("submit", async e => {
 function alertErr(err) { $("demo-note").hidden = false; $("demo-note").textContent = "エラー: " + err.message; }
 
 // ---------- routing ----------
-const views = { today: loadToday, vehicles: loadVehicles, records: loadRecords, team: loadTeam };
+async function loadInsights() {
+  const to = new Date(), from = new Date(); from.setDate(from.getDate() - 30);
+  const st = (await api.stats(localDay(from), localDay(to))).filter(v => v.days > 0);
+  const kps = st.map(v => +v.km_per_stop).filter(Boolean).sort((a, b) => a - b), med = kps[Math.floor(kps.length / 2)] || 0, max = kps[kps.length - 1] || 1;
+  const worst = [...st].sort((a, b) => b.km_per_stop - a.km_per_stop)[0];
+  if (worst && med && worst.km_per_stop > med * 1.08) {
+    const perDay = (worst.km_per_stop - med) * worst.stops / worst.days;
+    $("idea").innerHTML = `<b><span class="van" style="background:${esc(worst.ink)}"></span>${esc(worst.vehicle)}：1訪問あたり ${(+worst.km_per_stop).toFixed(2)} km（営業所の中央値 ${med.toFixed(2)} km）</b><p>訪問順と担当エリアを見直すと、1日あたり約 ${perDay.toFixed(1)} km 短くなる見込みです（目安）。データが3か月たまると、道路ごとの所要時間から具体的な順番を提案します。</p>`;
+  } else $("idea").innerHTML = `<b>ルートの提案</b><p>${st.length ? "大きな差はありません。" : "運行記録がたまると、ここに提案が出ます。"}</p>`;
+  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${v.drive_h}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h ?? "—"}</td><td class="num">${v.dwell_min}<small> 分</small></td><td><span class="kps"><i style="width:${Math.round(110 * v.km_per_stop / max)}px;background:${esc(v.ink)}"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">まだ運行記録がありません。</p></td></tr>`;
+}
+const views = { today: loadToday, vehicles: loadVehicles, insights: loadInsights, records: loadRecords, team: loadTeam };
 function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
   document.querySelectorAll(".view").forEach(s => s.hidden = s.id !== "v-" + v);
@@ -257,9 +286,11 @@ async function start() {
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   const to = new Date(), from = new Date(); from.setDate(from.getDate() - 30);
   $("from").value = localDay(from); $("to").value = localDay(to);
+  $("day").value = day; $("day").max = localDay();
+  depot = await api.depot().catch(() => D.depot);
   makeMap(); route(); setTimeout(fit, 400);
   tick(); setInterval(tick, 30000);
-  setInterval(() => { if (!location.hash || location.hash === "#today") loadToday(); }, 60000);
+  setInterval(() => { if ((!location.hash || location.hash === "#today") && isToday()) loadToday(); }, 60000);
   if (live) sb.channel("alerts").on("postgres_changes", { event: "INSERT", schema: "public", table: "alerts" }, () => loadToday()).subscribe();
 }
 

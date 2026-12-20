@@ -1,7 +1,7 @@
 [hidden]{display:none!important}
 /* Framed sheet. Frame and sheet are true neutrals (no cream); colour lives on the van inks and on warnings. */
 :root{color-scheme:light dark;
-  --frame:light-dark(#f4f5f4,#0c0c0d);--sheet:light-dark(#fff,#151617);--raised:light-dark(#f5f6f6,#1d1e20);--active:light-dark(#e8eaea,#26282a);
+  --frame:light-dark(#f4f5f4,#000);--sheet:light-dark(#fff,#0e0e10);--raised:light-dark(#f5f6f6,#18181b);--active:light-dark(#e8eaea,#232327);
   --border:light-dark(#e6e8e8,#26282a);--rule:light-dark(#eff0f0,#202224);--control:light-dark(#cfd2d3,#3a3d40);
   --text:light-dark(#141516,#ececec);--muted:light-dark(#5e6163,#9a9ea2);
   --accent:light-dark(#2F5D8A,#7aa5d2);--ok:light-dark(#2f6b40,#7fbf8f);
@@ -163,3 +163,14 @@ dialog form>.btn{margin-top:18px;width:100%;justify-content:center}
   .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--rule)}.stack td{display:flow-root;border:0;height:auto;padding:3px 0;padding-inline-start:8em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}.stack td:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.logo{width:28px;height:28px;border-radius:7px;flex:none}
+.dayrow{display:flex;gap:6px;align-items:center}
+.dayrow input{width:auto;min-height:32px}
+.dayrow .icon{min-width:32px;padding:0;justify-content:center;font-size:18px;line-height:1}
+.idea{padding:18px 20px;margin-bottom:16px}
+.idea b{display:block;font-size:16px;margin-bottom:4px}
+.idea p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
+.kps{display:flex;align-items:center;gap:8px;min-width:180px}
+.kps i{display:block;height:8px;border-radius:4px}
+.kps span{font-variant-numeric:tabular-nums;font-size:13px}
+.btn.sm{min-height:26px;padding:0 8px;font-size:12px}
