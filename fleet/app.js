@@ -300,7 +300,7 @@ function renderToday() {
     + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
   $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
-  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="btn ghost" href="${d.href || "#vehicles"}">${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}</a></div>`).join("")
+  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}で開く">›</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
@@ -354,7 +354,7 @@ async function loadToday() {
   [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
   rollBadge();
   chips(); renderToday(); drawMap();
-  $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新・1分ごとに自動更新` : `${md(day)}の記録`;
+  $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新` : "";
   $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
 }
 
@@ -391,11 +391,19 @@ const when = iso => new Date(iso).toLocaleString("ja-JP", { timeZone: TZ, month:
 async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}${demo ? "&demo" : ""}`;
   recs = await api.book(m); loadIncidents();
-  $("rtable").tBodies[0].innerHTML = recs.map((r, i) => `<tr><td>${esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
+  renderRecords();
+}
+const dayOf = iso => new Date(iso).toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" });
+function renderRecords() {
+  const by = $("rgroup").value, key = r => by === "person" ? r.driver : dayOf(r.checked_at);
+  const rows = recs.map((r, i) => ({ r, i })).sort((a, b) => by === "person" ? a.r.driver.localeCompare(b.r.driver, "ja") || a.r.checked_at.localeCompare(b.r.checked_at) : a.r.checked_at.localeCompare(b.r.checked_at));
+  let last = null;
+  $("rtable").tBodies[0].innerHTML = rows.map(({ r, i }) => { const k = key(r), head = k !== last ? (last = k, (() => { const g = recs.filter(x => key(x) === k); return `<tr class="grp"><th colspan="10">${esc(k)}<small>${g.length}件・${g.some(x => !x.confirmed_at) ? `未確認 ${g.filter(x => !x.confirmed_at).length}件` : "すべて確認済み"}</small></th></tr>`; })()) : ""; return head + `<tr><td>${by === "day" ? hm(r.checked_at) : esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
-    <td class="rowmenu"><details><summary aria-label="操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
+    <td class="rowmenu"><details><summary aria-label="操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`; }).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
 }
+$("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
 $("csv").addEventListener("click", async () => {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
@@ -530,7 +538,7 @@ async function loadTeam() {
     <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
     <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td>${licCell(m)}${L.has(m.user_id) && m.active !== false ? ` <button class="link" data-lic="${esc(m.user_id)}">編集</button>` : ""}</td>
-    <td class="row">${m.active !== false && m.role === "driver" ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : ""}${m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button class="btn ghost" data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : ""}${m.role !== "admin" && m.user_id !== myId ? `<button class="btn ghost" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""}</td></tr>`).join("");
+    <td class="rowmenu">${(() => { const items = (m.active !== false && m.role === "driver" ? `<button data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : "") + (m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : "") + (m.role !== "admin" && m.user_id !== myId ? `<button class="${m.active === false ? "" : "danger"}" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""); return items ? `<details><summary aria-label="${esc(m.display_name)}の操作">…</summary><div class="menu">${items}</div></details>` : ""; })()}</td></tr>`).join("");
 }
 $("ttable").addEventListener("click", async e => {
   const lb = e.target.closest("button[data-lic]"); if (lb) { openLicence(lb.dataset.lic); return; }
@@ -712,7 +720,7 @@ async function loadInsights() {
       <td class="num">${v.avg_site_min ?? "—"}<small>分</small></td>
       <td class="num${v.ftf_pct != null && v.ftf_pct < 80 ? " wa" : ""}">${v.ftf_pct ?? "—"}<small>${v.ftf_pct != null ? "%" : ""}</small></td>
       <td class="num${v.on_time_pct < 90 ? " wa" : ""}">${v.on_time_pct}<small>%</small></td>
-      <td class="num${v.speeding > 0 ? " wa" : ""}">${v.speeding}<small>回</small></td></tr>`).join("");
+      <td class="num${v.speeding >= 5 ? " wa" : ""}">${v.speeding}<small>回</small></td></tr>`).join("");
     labelCells($("svtable"));
     $("repeat").innerHTML = (sv.repeat_sites || []).map(r => `<a class="spot" href="#sites" data-site="${esc(r.location_id)}"><b>${esc(r.site)}</b><span>修理 ${r.repairs}回</span></a>`).join("") || `<p class="empty">故障を繰り返している現場はありません。</p>`;
   }
@@ -733,7 +741,7 @@ async function loadInsights() {
       { type: "circle", paint: { "circle-radius": ["get", "r"], "circle-color": dark ? "#F0924A" : "#E07A2C", "circle-opacity": 0.55, "circle-stroke-color": dark ? "#F0924A" : "#E07A2C", "circle-stroke-width": 1 } });
     fitTo(smap, sp.map(s => [s.lon, s.lat]));
   });
-  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h != null ? (+v.stops_per_h).toFixed(2) : "—"}</td><td class="num">${(+v.dwell_min).toFixed(1)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
+  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h != null ? `${(+v.stops_per_h).toFixed(1)}<small> 件</small>` : "—"}</td><td class="num">${(+v.dwell_min).toFixed(1)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding >= 5 ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
   labelCells($("itable"));
 }
 $("repeat").addEventListener("click", e => { const a = e.target.closest("[data-site]"); if (a) siteSel = a.dataset.site; });
@@ -768,7 +776,7 @@ function jobKpis() {
     kp("作業", `${done.length}`, `/ ${live.length}件`, `作業中 ${live.filter(j => j.status === "on_site").length}件・部品待ち ${live.filter(j => j.status === "parts").length}件`) +
     kp("未手配", `${open.length}`, "件", open.length ? `${esc(open[0].site)} ほか` : "すべて手配済みです", open.length > 0) +
     kp("時間内到着率", arrived.length ? `${Math.round(100 * ontime / arrived.length)}` : "—", arrived.length ? "%" : "", arrived.length - ontime ? `到着 ${arrived.length}件のうち${arrived.length - ontime}件が枠の後` : `到着 ${arrived.length}件・遅れそう ${risk.length}件`, arrived.length && ontime / arrived.length < 0.9) +
-    kp("緊急時の到着時間", em.length ? `${Math.round(em.reduce((a, b) => a + b, 0) / em.length)}` : "—", em.length ? "分" : "", em.length ? `緊急 ${em.length}件・受付から到着` : open.some(j => j.kind === "emergency") ? "緊急 1件が手配待ち" : "本日の緊急対応はありません");
+    kp("緊急時の到着時間", em.length ? `${Math.round(em.reduce((a, b) => a + b, 0) / em.length)}` : `<span class="none">${open.some(j => j.kind === "emergency") ? "まだ到着していません" : "本日の緊急対応はありません"}</span>`, em.length ? "分" : "", em.length ? `緊急 ${em.length}件・受付から到着` : open.some(j => j.kind === "emergency") ? "緊急 1件が手配待ち" : "");
   const first = open[0] || risk[0];
   $("jfinding").innerHTML = !live.length ? "この日の作業はありません。「作業を追加」から登録できます。"
     : first ? `<b>${first.status === "open" ? "手配が必要" : SLA[first.sla]}: ${esc(first.site)}</b>　${esc(first.title)}`
@@ -804,7 +812,7 @@ function gantt() {
     const s = startOf(j);
     const e = endOf(j);
     const w = Math.max(1.6, jpos(e) - jpos(s));
-    const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "late" || j.sla === "breach" || j.sla === "risk") && j.status !== "cancelled" ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
+    const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "breach" || j.sla === "risk") && !["cancelled", "done"].includes(j.status) ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
     const win = j.window_start && j.window_end && j.kind !== "emergency" ? `<i class="g-win" style="left:${jpos(j.window_start)}%;width:${jpos(j.window_end) - jpos(j.window_start)}%"></i>` : "";
     return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };

@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=29" rel="stylesheet">
+<link href="style.css?v=32" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -30,13 +30,13 @@
  </nav>
  <div class="me"><span class="av" id="avatar"></span><span><b id="user"></b><span class="melinks"><button id="rename" class="link">氏名を変更</button><button id="signout" class="link" hidden>ログアウト</button></span></span></div>
 </aside>
-<header class="bar"><span id="clock"></span><span id="fresh"></span></header>
+<header class="bar" hidden><span id="clock"></span></header>
 <p id="demo-note" class="demo" hidden>サンプルデータで表示中</p>
 
 <main class="sheet">
  <section id="v-today" class="view">
   <div class="title">
-   <div><h1 id="daytitle">今日の運行</h1><p id="finding" class="sub"></p></div>
+   <div><h1><b id="daytitle">今日の運行</b><small id="fresh" class="stamp"></small></h1><p id="finding" class="sub"></p></div>
    <div class="dayrow"><button class="btn ghost icon" id="dprev" aria-label="前の日">‹</button><label class="daylbl"><span id="daytext"></span><input type="date" id="day" aria-label="日付"></label><button class="btn ghost icon" id="dnext" aria-label="次の日">›</button><button class="btn ghost" id="dtoday">今日</button></div>
    <a class="btn" id="todo" href="#vehicles" hidden>車両を追加</a>
   </div>
@@ -74,7 +74,7 @@
   <div class="kp" id="jkpis"></div>
   <div class="jobs">
    <div class="card">
-    <div class="ch"><h2>担当者ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れ</span></div>
+    <div class="ch"><h2>担当者ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れそう</span></div>
     <div class="scroll" id="gantt"></div>
    </div>
    <div class="side">
@@ -183,12 +183,17 @@
   <div class="kp" id="skpis"></div>
   <div class="ins">
    <div class="card">
-    <div class="ch"><h2>技術者別の実績（30日間）</h2></div>
+    <div class="ch"><h2>技術者別の実績（30日間）</h2><span class="jlegend"><i class="lg2 w"></i>作業<i class="lg2 m"></i>移動</span></div>
     <div class="scroll"><table id="svtable" class="stack"><thead><tr><th>技術者</th><th class="num">作業</th><th>作業・移動</th><th class="num">平均作業時間</th><th class="num">初回完了率</th><th class="num">時間内到着率</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
    </div>
+   <div class="col">
    <div class="card">
     <div class="ch"><h2>故障の多い現場</h2><span class="mut">30日間・修理2回以上</span></div>
     <div class="list" id="repeat"></div>
+   </div>
+   <div class="card chart">
+    <div class="ch"><h2>日別の走行距離</h2><span class="mut">全車両の合計</span></div>
+    <div id="kmchart"></div>
    </div>
   </div>
   <div class="ins" id="routesugg">
@@ -198,9 +203,6 @@
    </div>
    <div class="card mapwrap small"><div id="pmap" role="img" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
   </div>
-  <div class="card chart">
-   <div class="ch"><h2>日別の走行距離</h2><span class="mut">全車両の合計</span></div>
-   <div id="kmchart"></div>
   </div>
   <div class="ins" id="spotsbox">
    <div class="card">
@@ -209,13 +211,14 @@
    </div>
    <div class="card mapwrap small"><div id="smap" role="img" aria-label="停車場所"></div></div>
   </div>
-  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">訪問/時間</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">1時間あたり</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
 
  <section id="v-records" class="view" hidden>
   <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
   <div class="toolbar">
    <label>月<select id="month"></select></label>
+   <label>並べ方<select id="rgroup"><option value="day">日ごと</option><option value="person">運転者ごと</option></select></label>
    <span id="copied" class="mut"></span>
   </div>
   <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -323,6 +326,6 @@
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=30"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>
