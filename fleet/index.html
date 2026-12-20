@@ -8,6 +8,8 @@
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
 <link href="style.css?v=35" rel="stylesheet">
+<script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
+if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -172,6 +174,12 @@
    <label>位置情報の保存<span class="unit-in"><input id="ckeep" type="number" min="30" max="1095" step="1" required><i>日</i></span></label>
    <button class="btn">保存</button>
    <p class="rule" id="crule"></p>
+  </form>
+   <div class="title sec"><div><h2>事務所の端末</h2><details class="tip"><summary aria-label="説明"></summary><p>事務所のタブレットで「点呼」の「事務所の端末で開く」を選ぶと、ドライバーが自分の名前を選んでチェックできます。立ち会った管理者が自分の名前と暗証番号を入れると、対面で確認した記録になります。端末を終了するときも暗証番号が必要です。</p></details></div></div>
+  <form id="pinform" class="card form">
+   <label>あなたの暗証番号（数字4桁）<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required></label>
+   <button class="btn">保存</button>
+   <p class="rule" id="pinrule"></p>
   </form>
    <div class="title sec"><div><h2>休日</h2><details class="tip"><summary aria-label="説明"></summary><p>祝日・年末年始・会社の休みの日は、点検がなくても「未実施」になりません。休みの日に運転すると「休日出勤」と表示されます。</p></details></div><button class="btn ghost" id="hjp">祝日・年末年始を入れる</button></div>
   <form id="hform" class="card form">
@@ -340,6 +348,6 @@
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

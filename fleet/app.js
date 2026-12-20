@@ -766,6 +766,8 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  async pinSet() { if (demo) return false; const { data } = await sb.rpc("my_pin_set"); return !!data; },
+  async setPin(p) { const { error } = await sb.rpc("set_my_pin", { p_pin: p }); if (error) throw error; },
   async ratings(f, t) { if (demo) return { n: 52, good: 46, ok: 5, bad: 1, asked: 61, low: [{ site: "らーめん 銀杏", at: "2026-12-16T05:20:00Z", kind: "修理", tech: "加藤 さくら", note: "部品取り寄せのため再訪問" }] };
     const { data, error } = await sb.rpc("rating_stats", { p_from: f, p_to: t }); if (error) throw error; return data; },
   async jobReport(id) {
@@ -1062,6 +1064,14 @@ else {
     $("login").close(); start();
   });
 }
+// 事務所の端末: each manager's own 4-digit PIN for confirming on the office tablet.
+{
+  const show = async () => { const set = await api.pinSet().catch(() => false); document.getElementById("pinrule").textContent = set ? "登録済みです。変更するときは新しい番号を入れて保存してください。" : "まだ登録されていません。"; };
+  addEventListener("hashchange", () => { if (location.hash === "#settings") show(); });
+  if (location.hash === "#settings") show();
+  document.getElementById("pinform").addEventListener("submit", async e => { e.preventDefault();
+    try { await api.setPin(document.getElementById("pin").value); e.target.reset(); show(); } catch (err) { alertErr(err); } });
+}
 }
 
 // Add forms live in dialogs opened from the page header (one primary button per area).
@@ -1069,3 +1079,4 @@ document.addEventListener("click", e => {
   const o = e.target.closest("[data-open]"); if (o) { const d = document.getElementById(o.dataset.open); d.querySelector("form")?.reset(); const c = d.querySelector(".code"); if (c) c.hidden = true; d.showModal(); return; }
   const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close();
 });
+

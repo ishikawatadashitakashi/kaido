@@ -38,7 +38,9 @@ begin
   select name into co from companies where id = j.company_id;
   select name, position into site, site_pos from locations where id = j.location_id;
   select * into van from vehicles where id = j.vehicle_id;
-  select split_part(display_name, ' ', 1) into tech from members where user_id = j.driver_id;
+  -- Family name only: the part before a half- or full-width space. No space, no name (担当者).
+  select case when display_name ~ '[ 　]' then nullif(trim(regexp_replace(display_name, '[ 　].*$', '')), '') end
+    into tech from members where user_id = j.driver_id;
 
   state := case j.status when 'open' then 'arranging' when 'parts' then 'parts' when 'on_site' then 'on_site'
                          when 'done' then 'done' else 'scheduled' end;
@@ -62,7 +64,7 @@ begin
   end if;
 
   return jsonb_build_object(
-    'ok', true, 'company', co, 'site', site, 'kind', job_kind_ja(j.kind), 'title', j.title,
+    'ok', true, 'company', co, 'site', site, 'kind', job_kind_ja(j.kind),
     'state', state, 'tech', tech, 'vehicle', van.name,
     'window_start', j.window_start, 'window_end', j.window_end,
     -- Rounded up to 5 minutes so it reads as an estimate.

@@ -48,17 +48,18 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const hm = t => t ? new Date(t).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }) : "";
 const q = new URLSearchParams(location.search);
-const token = q.get("t") || location.hash.slice(1);
+const token = location.hash.slice(1);   // only the #token link is shared (the hash never reaches a server log)
 
 // Sample for ?demo (and ?demo=on_site etc. for screenshots). Times are relative to now.
 function sample(state) {
   const m = n => new Date(Date.now() + n * 60000).toISOString();
-  return { ok: true, company: "株式会社サンプル厨房サービス", site: "芝浦セントラルホテル", kind: "緊急修理", title: "製氷機が氷を作らない",
+  return { ok: true, company: "株式会社サンプル厨房サービス", site: "芝浦セントラルホテル", kind: "緊急修理", 
     state, tech: "中村", vehicle: "11号車", window_start: m(-20), window_end: m(220), eta: state === "on_the_way" || state === "next" ? m(state === "next" ? 40 : 15) : null,
     arrived_at: ["on_site", "done"].includes(state) ? m(-12) : null, finished_at: state === "done" ? m(-1) : null, checked_at: m(0), created_at: m(-25) };
 }
 
 function render(d) {
+  last = d;
   if (!d || !d.ok) {
     document.title = "このリンクは使えません";
     $("head").textContent = "このリンクは使えません";
@@ -107,7 +108,10 @@ async function load() {
   if (error) { $("head").textContent = "読み込めませんでした"; $("sub").textContent = "電波の良い場所で、もう一度開いてください。"; return; }
   render(data);
 }
-load(); setInterval(load, 60000);
+// Refresh every minute while something can still change; stop once it is done or the link is dead.
+let timer = null, last = null;
+const tick = async () => { await load(); if (last && (!last.ok || last.state === "done")) { clearInterval(timer); timer = null; } };
+tick(); timer = setInterval(tick, 60000);
 }
 </script>
 </body>
