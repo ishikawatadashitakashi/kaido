@@ -26,6 +26,20 @@ const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s) && !/
 const daysTo = s => Math.round((new Date(s + "T00:00:00+09:00") - new Date(localDay() + "T00:00:00+09:00")) / 864e5);
 
 // ---------- data ----------
+// The API returns at most its "Max rows" per call (1000 by default), and a 50-van month is ~2,200 checks.
+// So the 記録簿 is read in pages until the server's own count is reached; a shortfall is reported, never hidden.
+async function readBook(sb, month) {
+  if (window.KF_DEMO_CLIENT) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return Object.assign(data || [], { total: (data || []).length }); }
+  const all = []; let total = null;
+  for (let from = 0; from < 100000; ) {
+    const { data, error, count } = await sb.rpc("record_book", { p_month: month + "-01" }, { count: "exact" }).order("checked_at").order("id").range(from, from + 999);
+    if (error) throw error;
+    if (total === null) total = count ?? null;
+    all.push(...(data || [])); from += (data || []).length;
+    if (!data || !data.length || (total !== null && all.length >= total)) break;
+  }
+  return Object.assign(all, { total: total ?? all.length });
+}
 const api0 = {
   async me() {
     if (!live) return { name: D.me, office: D.office, invite: D.invite };
@@ -57,7 +71,7 @@ const api0 = {
   async pending(from, to) { const { data, error } = await sb.rpc("pending_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method }); if (error) throw error; return data; },
   async missing(from, to) { await sb.rpc("raise_missing_post_alerts"); const { data } = await sb.rpc("missing_post_checks", { p_from: from, p_to: to }); return data || []; },
-  async book(month) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return data || []; },
+  async book(month) { return readBook(sb, month); },
   async correct(id, field, value, reason) { const { error } = await sb.rpc("correct_check", { p_check: id, p_field: field, p_value: value, p_reason: reason }); if (error) throw error; },
   async detectors() { const { data } = await sb.from("detectors").select("*").is("retired_on", null); return (data || []).sort((a, b) => (a.kind === "office" ? 0 : 1) - (b.kind === "office" ? 0 : 1) || vanNo(a.name) - vanNo(b.name) || a.name.localeCompare(b.name, "ja")); },
   async detectorUses(id) { const { data } = await sb.rpc("detector_uses", { p_detector: id }); return data || 0; },
@@ -394,6 +408,7 @@ const when = iso => new Date(iso).toLocaleString("ja-JP", { timeZone: TZ, month:
 async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}${demo ? "&demo" : ""}`;
   recs = await api.book(m); loadIncidents();
+  if (recs.total > recs.length) alertErr(new Error(`記録簿を${recs.total}件中${recs.length}件しか読み込めませんでした。ページを読み込み直してください`));
   renderRecords();
 }
 const dayOf = iso => new Date(iso).toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" });
@@ -418,17 +433,17 @@ function saveRecordsCsv(list, name) {
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
 }
-$("csv").addEventListener("click", () => { saveRecordsCsv(recs, `alcohol-check-records_${$("month").value}.csv`); $("copied").textContent = `${recs.length}件を保存しました`; });
+$("csv").addEventListener("click", () => { saveRecordsCsv(recs, `alcohol-check-records_${$("month").value}.csv`); $("copied").textContent = recs.total > recs.length ? `${recs.length}件を保存しました。サーバーには${recs.total}件あります。読み込み直してください` : `${recs.length}件を保存しました（サーバーの件数 ${recs.total ?? recs.length}件と一致）`; });
 // 1年分: the records the law says to keep for a year, in one file, oldest first. A copy the company holds
 // itself, whatever happens to this service.
 $("csvyear").addEventListener("click", async () => {
   const b = $("csvyear"); b.disabled = true;
   try {
-    const months = [...$("month").options].map(o => o.value).reverse(), all = [];
-    for (const [i, m] of months.entries()) { $("copied").textContent = `読み込んでいます… ${i + 1} / ${months.length}か月`; all.push(...await api.book(m)); }
+    const months = [...$("month").options].map(o => o.value).reverse(), all = []; let total = 0;
+    for (const [i, m] of months.entries()) { $("copied").textContent = `読み込んでいます… ${i + 1} / ${months.length}か月`; const r = await api.book(m); all.push(...r); total += r.total ?? r.length; }
     all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
     saveRecordsCsv(all, `alcohol-check-records_${months[0]}_${months[months.length - 1]}.csv`);
-    $("copied").textContent = `${months.length}か月分・${all.length}件を保存しました`;
+    $("copied").textContent = total > all.length ? `${all.length}件を保存しました。サーバーには${total}件あります。もう一度お試しください` : `${months.length}か月分・${all.length}件を保存しました（サーバーの件数と一致）`;
   } catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
 let fixing = null;
@@ -1234,17 +1249,28 @@ else {
     try {
       const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => {
         // 250 rows per call, so a long list never runs into the server's time limit; counts are added up.
-        const tot = { new: 0, updated: 0, equipment: 0, skipped: [] };
-        for (let i = 0; i < rows.length; i += 250) {
-          el("immsg").textContent = `取り込んでいます… ${Math.min(i + 250, rows.length)} / ${rows.length}行`;
-          const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: rows.slice(i, i + 250) }); if (error) throw error;
+        // About 250 rows per call, cut only where the site changes, so one site's machines never straddle two
+        // calls (it would count as both new and updated).
+        const key = o => o.code || o.name + "|" + o.address, chunks = [];
+        for (const o of [...rows].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.row - b.row)) {
+          const c = chunks[chunks.length - 1];
+          if (!c || (c.length >= 250 && (mode !== "sites" || key(c[c.length - 1]) !== key(o)))) chunks.push([o]); else c.push(o);
+        }
+        const tot = { new: 0, updated: 0, equipment: 0, skipped: [] }; let done = 0;
+        for (const c of chunks) {
+          el("immsg").textContent = `取り込んでいます… ${done} / ${rows.length}行`;
+          const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: c });
+          if (error) { error.partial = done > 0; throw error; }
           tot.new += data.new || 0; tot.updated += data.updated || 0; tot.equipment += data.equipment || 0; tot.skipped.push(...(data.skipped || []));
+          done += c.length;
         }
         return tot; })();
       const sk = r.skipped || [];
       el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}${sk.length ? `　取り込めなかった行 ${sk.length}行：${sk.slice(0, 3).map(x => `${x.row}行目（${x.reason}）`).join("、")}${sk.length > 3 ? " ほか" : ""}` : ""}`;
       rows = []; siteList = []; if (!demo) route();
-    } catch (err) { el("immsg").textContent = "取り込めませんでした：" + err.message; el("imgo").disabled = false; }
+    } catch (err) {
+      el("immsg").textContent = err.partial ? `途中まで取り込みました（${err.message}）。同じファイルをもう一度選ぶと、続きから取り込めます（取り込み済みの行は上書きされるだけです）。` : "取り込めませんでした：" + err.message;
+      el("imgo").disabled = false; }
   });
 }
 }

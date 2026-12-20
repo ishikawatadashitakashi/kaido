@@ -52,6 +52,21 @@ footer{margin-top:10px;color:#5e6163;font-size:10px}
 <script src="demo/demo-mode.js?v=10"></script>
 <script>
 (async () => {
+  // The API returns at most its "Max rows" per call (1000 by default), and a 50-van month is ~2,200 checks.
+  // So the 記録簿 is read in pages until the server's own count is reached; a shortfall is reported, never hidden.
+  async function readBook(sb, month) {
+    if (window.KF_DEMO_CLIENT) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return Object.assign(data || [], { total: (data || []).length }); }
+    const all = []; let total = null;
+    for (let from = 0; from < 100000; ) {
+      const { data, error, count } = await sb.rpc("record_book", { p_month: month + "-01" }, { count: "exact" }).order("checked_at").order("id").range(from, from + 999);
+      if (error) throw error;
+      if (total === null) total = count ?? null;
+      all.push(...(data || [])); from += (data || []).length;
+      if (!data || !data.length || (total !== null && all.length >= total)) break;
+    }
+    return Object.assign(all, { total: total ?? all.length });
+  }
+
   const cfg = window.KAIDO_FLEET, sb = window.KF_DEMO_CLIENT || window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   const $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const { data: { session } } = await sb.auth.getSession();
@@ -59,13 +74,14 @@ footer{margin-top:10px;color:#5e6163;font-size:10px}
   const now = new Date(), m = new URLSearchParams(location.search).get("m") || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const [y, mo] = m.split("-").map(Number);
   const [{ data: rows, error }, { data: co }, { data: mgrs }, { data: me }] = await Promise.all([
-    sb.rpc("record_book", { p_month: m + "-01" }), sb.from("companies").select("name").single(),
+    readBook(sb, m).then(data => ({ data }), error => ({ error })), sb.from("companies").select("name").single(),
     sb.from("safety_managers").select("name, role, appointed_on, ended_on"), sb.from("members").select("offices(name)").eq("user_id", session.user.id).single()]);
   if (error) { $("msg").textContent = "読み込めませんでした: " + error.message; return; }
   const end = new Date(y, mo, 0), first = `${m}-01`, last = `${m}-${String(end.getDate()).padStart(2, "0")}`;
   const on = (r, a, b) => (mgrs || []).filter(x => x.role === r && x.appointed_on <= b && (!x.ended_on || x.ended_on >= a)).map(x => x.name).join("、") || "—";
   document.title = `酒気帯び確認記録簿 ${y}年${mo}月`;
   $("period").textContent = `${y}年${mo}月1日〜${mo}月${end.getDate()}日・${rows.length}件`;
+  if (rows.total > rows.length) { $("msg").textContent = `サーバーには${rows.total}件ありますが、${rows.length}件しか読み込めませんでした。印刷する前に読み込み直してください。`; }
   $("head").innerHTML = `<dt>事業所</dt><dd>${esc(co?.name || "")} ${esc(me?.offices?.name || "")}</dd><dt>安全運転管理者</dt><dd>${esc(on("manager", first, last))}</dd><dt>副安全運転管理者</dt><dd>${esc(on("deputy", first, last))}</dd>`;
   const K = { pre: "運転前", post: "運転後" }, M = { in_person: "対面", remote_video: "ビデオ通話", remote_phone: "電話" };
   const F = { note: "点検・その他", instruction: "指示事項", method: "確認方法", vehicle: "車両", alcohol_mg_per_l: "測定値", kind: "区分" };
@@ -76,7 +92,7 @@ footer{margin-top:10px;color:#5e6163;font-size:10px}
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正（${esc(dt(c.at))}・${esc(c.by)}）${esc(F[c.field] || c.field)}: ${esc(c.old ?? "")} → ${esc(c.new)}。理由: ${esc(c.reason)}</span>`).join("")}</td></tr>`).join("")
     || `<tr><td colspan="11">この月の記録はありません。</td></tr>`;
   $("foot").textContent = `道路交通法施行規則第9条の10に基づく記録。記録は1年間保存されます。作成 ${now.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}・Kaidō Fleet`;
-  $("msg").textContent = "";
+  if (!(rows.total > rows.length)) $("msg").textContent = "";
 })();
 </script>
 </body>

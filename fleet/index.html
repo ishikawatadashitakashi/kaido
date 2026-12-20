@@ -232,7 +232,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </section>
 
  <section id="v-records" class="view" hidden>
-  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><button class="btn ghost" id="csvyear" title="保存が義務づけられている1年分（13か月）をまとめて1つのCSVにします">1年分をまとめて</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
+  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><button class="btn ghost" id="csvyear" title="保存が義務づけられている1年分（13か月）をまとめて1つのCSVにします">1年分（13か月）をまとめて</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
   <div class="toolbar">
    <label>月<select id="month"></select></label>
    <label>並べ方<select id="rgroup"><option value="day">日ごと</option><option value="person">運転者ごと</option></select></label>
@@ -366,6 +366,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=44"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>
