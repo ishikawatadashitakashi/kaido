@@ -7,11 +7,12 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=44" rel="stylesheet">
+<link href="style.css?v=46" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
 <body>
+<a class="skip" href="#main">メインへ移動</a>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
      Sheet content: 24px padding. Today grid: 1fr + 384px rail, 24px gap. At 1440: 1440-228-8 = 1204 sheet, 1156 inside, main 748. -->
 <aside class="nav">
@@ -35,7 +36,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <header class="bar" hidden><span id="clock"></span></header>
 <p id="demo-note" class="demo" hidden>サンプルデータで表示中</p>
 
-<main class="sheet">
+<main class="sheet" id="main" tabindex="-1">
  <section id="v-today" class="view">
   <div class="title">
    <div><h1><b id="daytitle">今日の運行</b><small id="fresh" class="stamp"></small></h1><p id="finding" class="sub"></p></div>
@@ -45,9 +46,15 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <div class="card setup" id="setup" hidden></div>
   <div class="kp" id="kpis"></div>
   <div class="today">
+   <div class="card rail" id="todaymain">
+    <div class="ch"><h2 id="railh2">対応が必要</h2></div>
+    <div class="list" id="alerts"></div>
+    <h3 class="railh">期限が近い</h3>
+    <div class="list" id="dues"></div>
+   </div>
    <div class="card boardcard">
     <div class="ch"><h2>点検と運行</h2><span class="mut" id="boardcount"></span></div>
-    <div class="scroll" tabindex="0"><table id="board"><thead><tr><th>車両</th><th>ドライバー</th><th class="num">運転前</th><th class="num">運転後</th><th class="day">6時–22時</th><th class="num">走行</th><th>日報</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table id="board"><thead><tr><th>車両</th><th>ドライバー</th><th class="num">運転前</th><th class="num">運転後</th><th class="day">6時–22時</th><th class="num">走行</th><th>日報</th></tr></thead><tbody></tbody></table></div>
    </div>
    <div class="side">
     <div class="card mapwrap">
@@ -58,12 +65,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
       <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="再生位置">
       <span id="rtime">--:--</span>
      </div>
-    </div>
-    <div class="card rail">
-     <div class="ch"><h2>対応が必要</h2></div>
-     <div class="list" id="alerts"></div>
-     <h3 class="railh">期限が近い</h3>
-     <div class="list" id="dues"></div>
     </div>
    </div>
   </div>
@@ -79,6 +80,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="card">
     <div class="ch"><h2>担当者ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れそう</span></div>
     <div class="scroll" id="gantt"></div>
+    <div class="jlist" id="jlist"></div>
    </div>
    <div class="side">
     <div class="card" id="jdetail"><p class="empty">予定をクリックすると、詳細と手配がここに表示されます。</p></div>
@@ -92,7 +94,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
-    <div class="scroll" tabindex="0"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
+    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
    <div class="card" id="sdetail"><p class="empty">現場を選択すると、設置機器と訪問履歴が表示されます。</p></div>
   </div>
  </section>
@@ -109,11 +111,11 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
     <button class="btn" id="confirmall" disabled>まとめて確認</button>
     <span class="mut" id="confirmed"></span>
    </div>
-   <div class="scroll" tabindex="0"><table id="ptable"><thead><tr><th><input type="checkbox" id="pall" aria-label="すべて選ぶ" checked></th><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th class="num">結果 mg/L</th><th></th></tr></thead><tbody></tbody></table></div>
+   <div class="scroll"><table id="ptable"><thead><tr><th><input type="checkbox" id="pall" aria-label="すべて選ぶ" checked></th><th>日時</th><th>種別</th><th>ドライバー</th><th>車両</th><th>方法</th><th class="num">結果 mg/L</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
    <div class="ch"><h2>今日のチェック漏れ</h2><span class="mut" id="lateinfo"></span></div>
-   <div class="scroll" tabindex="0"><table id="ltable" class="stack"><thead><tr><th>ドライバー</th><th>車両</th><th>未実施</th><th class="num">経過</th><th>連絡</th></tr></thead><tbody></tbody></table></div>
+   <div class="scroll"><table id="ltable" class="stack"><thead><tr><th>ドライバー</th><th>車両</th><th>未実施</th><th class="num">経過</th><th>連絡</th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
    <div class="ch"><h2>一斉指示</h2><span class="mut">過去30日</span></div>
@@ -141,7 +143,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
   </form>
  </dialog>
-  <div class="scroll" tabindex="0"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-settings" class="view" hidden>
@@ -158,7 +160,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
   </form>
  </dialog>
-  <div class="scroll" tabindex="0"><table id="dtable" class="stack"><thead><tr><th>検知器</th><th>種類</th><th>型式・番号</th><th>最終点検</th><th>センサー交換</th><th class="num">使用回数</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="dtable" class="stack"><thead><tr><th>検知器</th><th>種類</th><th>型式・番号</th><th>最終点検</th><th>センサー交換</th><th class="num">使用回数</th><th></th></tr></thead><tbody></tbody></table></div>
    <div class="title sec"><div><h2>速度超過のルール</h2><details class="tip"><summary aria-label="説明"></summary><p>制限速度を何km/h以上超えた状態が何秒続いたら速度超過とするかを設定します。次の運転から適用されます。</p></details></div></div>
   <form id="sform" class="card form">
    <label>超過幅<span class="unit-in"><input id="smargin" type="number" min="0" max="40" step="1" value="10" required><i>km/h 以上</i></span></label>
@@ -205,7 +207,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <div class="ins">
    <div class="card">
     <div class="ch"><h2>技術者別の実績（30日間）</h2><span class="jlegend"><i class="lg2 w"></i>作業<i class="lg2 m"></i>移動</span></div>
-    <div class="scroll" tabindex="0"><table id="svtable" class="stack"><thead><tr><th>技術者</th><th class="num">作業</th><th>作業・移動</th><th class="num">平均作業時間</th><th class="num">初回完了率</th><th class="num">時間内到着率</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table id="svtable" class="stack"><thead><tr><th>技術者</th><th class="num">作業</th><th>作業・移動</th><th class="num">平均作業時間</th><th class="num">初回完了率</th><th class="num">時間内到着率</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
    </div>
    <div class="col">
    <div class="card">
@@ -236,7 +238,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    </div>
    <div class="card mapwrap small"><div id="smap" role="region" aria-label="停車場所"></div></div>
   </div>
-  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll" tabindex="0"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
 
  <section id="v-records" class="view" hidden>
@@ -247,7 +249,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <span id="copied" class="mut"></span>
   </div>
   <p id="lastexp" class="mut lastexp"></p>
-  <div class="scroll" tabindex="0"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>事故・ヒヤリハット</h2><details class="tip"><summary aria-label="説明"></summary><p>ドライバーがアプリから報告した内容です。確認して対応を記録してください。</p></details></div></div>
   <div class="list" id="ilist"></div>
  </section>
@@ -263,7 +265,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   </form>
  </dialog>
   <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
-  <div class="scroll" tabindex="0"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div><button class="btn ghost" type="button" data-open="mdlg">選任を登録</button></div>
   <dialog id="mdlg"><form id="mform">
    <h2>安全運転管理者を登録</h2>
@@ -274,7 +276,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">登録</button></div>
   </form>
  </dialog>
-  <div class="scroll" tabindex="0"><table id="mgrtable" class="stack"><thead><tr><th>名前</th><th>役職</th><th>選任日</th><th>届出日</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="mgrtable" class="stack"><thead><tr><th>名前</th><th>役職</th><th>選任日</th><th>届出日</th><th></th></tr></thead><tbody></tbody></table></div>
  </section>
 </main>
 
@@ -376,6 +378,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=56"></script>
+<script src="app.js?v=58"></script>
 </body>
 </html>

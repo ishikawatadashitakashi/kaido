@@ -14,6 +14,10 @@ const TZ = "Asia/Tokyo", JST = 9 * 36e5;
 const jstHour = (d = new Date()) => ((d.getTime() + JST) / 36e5) % 24;
 const addDays = (s, n) => localDay(new Date(Date.parse(s + "T12:00:00+09:00") + n * 864e5));
 const hm = iso => iso ? new Date(iso).toLocaleTimeString("ja-JP", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }) : "—";
+// MapLibre's own button and screen-reader labels, in Japanese
+const MAP_JA = { "Map.Title": "地図", "NavigationControl.ZoomIn": "拡大", "NavigationControl.ZoomOut": "縮小", "NavigationControl.ResetBearing": "北を上にする",
+  "AttributionControl.ToggleAttribution": "地図の出典", "AttributionControl.MapFeedback": "地図の誤りを報告", "Popup.Close": "閉じる", "Marker.Title": "地図上の印",
+  "CooperativeGesturesHandler.MobileHelpText": "2本指で地図を動かします", "CooperativeGesturesHandler.MacHelpText": "⌘を押しながらスクロールで拡大・縮小", "CooperativeGesturesHandler.WindowsHelpText": "Ctrlを押しながらスクロールで拡大・縮小" };
 const localDay = (d = new Date()) => new Date(d.getTime() + JST).toISOString().slice(0, 10);
 let day = localDay(), depot = D.depot, comp = [];
 let WIN = 30; // 確認までの目安（分）: the company setting from check_rule()
@@ -147,7 +151,7 @@ function makeLibreMap() {
       container: "map", center: depot, zoom: 13.4, attributionControl: { compact: true },
       style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {},
         layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-      localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif"
+      localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif", locale: MAP_JA
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), "bottom-left");
@@ -261,13 +265,22 @@ $("play").addEventListener("click", () => {
 function chips() {
   const all = `<button class="chip${sel ? "" : " on"}" data-v="">全車 ${board.length}</button>`;
   if (!board.length) { $("chips").innerHTML = ""; return; }
+  // One toolbar, one tab stop: arrow keys move between vans (roving tabindex), Enter/Space picks.
   $("chips").innerHTML = all + board.map(b => `<button class="chip${sel === b.vehicle_id ? " on" : ""}${b.locked_reason ? " lock" : ""}" data-v="${esc(b.vehicle_id)}"><i style="background:${esc(b.ink)}"></i>${esc(b.vehicle)}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach(c => { c.tabIndex = c.classList.contains("on") ? 0 : -1; c.setAttribute("aria-pressed", c.classList.contains("on")); });
 }
+$("chips").setAttribute("role", "toolbar"); $("chips").setAttribute("aria-label", "表示する車両");
+$("chips").addEventListener("keydown", e => {
+  const list = [...$("chips").querySelectorAll(".chip")], i = list.indexOf(document.activeElement); if (i < 0) return;
+  const j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key]; if (j === undefined) return;
+  e.preventDefault(); const t = list[(j + list.length) % list.length]; list.forEach(c => c.tabIndex = c === t ? 0 : -1); t.focus(); t.scrollIntoView({ block: "nearest", inline: "nearest" });
+});
 $("chips").addEventListener("click", e => {
   const c = e.target.closest(".chip"); if (!c) return;
   sel = c.dataset.v || null; stop(); $("scrub").value = 1000; cut = Infinity;
   $("replay").hidden = !sel; if (sel) setCut(1000);
   chips(); renderToday(); drawMap(); fit();
+  if (e.detail === 0) $("chips").querySelector(".chip.on")?.focus();   // keyboard pick: focus stays in the toolbar
 });
 let alerts = [], vans = [], todayJobs = [];
 // Alerts lead with the person, then the van: the manager calls a person, and the same person
@@ -456,7 +469,7 @@ function renderRecords() {
   $("rtable").tBodies[0].innerHTML = rows.map(({ r, i }) => { const k = key(r), head = k !== last ? (last = k, (() => { const g = recs.filter(x => key(x) === k); return `<tr class="grp"><th colspan="10">${esc(k)}<small>${g.length}件・${g.some(x => !x.confirmed_at) ? `未確認 ${g.filter(x => !x.confirmed_at).length}件` : "すべて確認済み"}</small></th></tr>`; })()) : ""; return head + `<tr><td>${by === "day" ? hm(r.checked_at) : esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
-    <td class="rowmenu"><details><summary aria-label="操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`; }).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
+    <td class="rowmenu"><details><summary aria-label="${esc(when(r.checked_at))} ${esc(r.driver)}の記録の操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`; }).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
 }
 $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
@@ -750,7 +763,7 @@ function miniMap(id) {
   if (!window.maplibregl) return null;
   const m = new maplibregl.Map({ container: id, center: depot, zoom: 12.6, attributionControl: { compact: true },
     style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-    localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif" });
+    localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif" , locale: MAP_JA });
   m.on("error", () => {});
   m.on("load", () => { try {
     m.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" });
@@ -951,6 +964,9 @@ function gantt() {
   };
   $("gantt").innerHTML = head + [...rows.entries()].map(([k, r]) => `<div class="g-row${k === "" ? " g-open" : ""}"><span class="g-van"><span class="van" style="background:${esc(r.ink)}"></span>${k === "" ? `${esc(r.name)}<small>${r.list.length}件</small>` : `${esc(r.driver || r.name)}<small>${r.driver ? esc(r.name) : ""}</small>`}</span><span class="g-track" style="height:${lanes(r.list) * 28 + 2}px">${hours.map(h => `<i class="g-h" style="left:${(h - JH0) / (JH1 - JH0) * 100}%"></i>`).join("")}${r.list.map(blk).join("")}${nowAt}</span></div>`).join("");
   tinyBlocks();
+  // Phones: the chart is too narrow to tap short visits, so the same day is also a plain list, in time order.
+  const all = [...rows.values()].flatMap(r => r.list).sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
+  $("jlist").innerHTML = all.map(j => `<button class="jl${jsel === j.id ? " sel" : ""}" data-j="${esc(j.id)}"><span class="t">${hm(startOf(j))}</span><span><b>${esc(j.site)}</b><small>${esc(j.title || "")}${j.vehicle ? `・${esc(j.driver || j.vehicle)}` : ""}</small></span>${(() => { const late = (j.sla === "breach" || j.sla === "risk") && !["done", "cancelled"].includes(j.status); return `<span class="pill${j.status === "open" || late ? "" : j.status === "done" ? " ok" : " n"}">${j.status === "open" ? "未手配" : late ? SLA[j.sla] : STATUS[j.status] || ""}</span>`; })()}</button>`).join("") || `<p class="empty">この日の作業はありません。</p>`;
 }
 // A block narrower than its text shows the kind's one-letter code (点 修 設 納); the name is in the tooltip.
 function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => { b.classList.toggle("tiny", b.offsetWidth < 70); b.classList.toggle("dot", b.offsetWidth < 18); }); }
@@ -1021,6 +1037,7 @@ async function jobReport(j) {
     ${r.report_path ? `<p>${urls[r.report_path] ? `<a class="btn ghost sm" href="${esc(urls[r.report_path])}" target="_blank" rel="noopener">作業報告書（PDF）を開く</a>` : `<span class="btn ghost sm" aria-disabled="true">作業報告書（PDF）</span>`}</p>` : ""}`;
 }
 $("gantt").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) showJob(b.dataset.j); });
+$("jlist").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) { showJob(b.dataset.j); $("jdetail").scrollIntoView({ block: "start" }); } });
 $("jdetail").addEventListener("click", async e => {
   const s = e.target.closest("[data-site]"); if (s) { siteSel = s.dataset.site; return; }
   // 到着予定リンク: one link per job; the customer sees status and a rough time, never the map.
@@ -1132,6 +1149,16 @@ function route() {
 // Opening 今日 (or coming back to it after a step) checks the setup steps again (registered before route).
 addEventListener("hashchange", () => { if (!location.hash || location.hash === "#today") setupCard.at = 0; });
 addEventListener("hashchange", route);
+// 「メインへ移動」: focus the page body without touching the hash (the hash picks the tab).
+// ⓘ buttons say which heading they explain (「今日の運行の説明」), not 13 times 「説明」.
+document.querySelectorAll(".tip>summary").forEach(t => { const h = t.closest("div")?.querySelector("h1,h2,h3"); if (h) t.setAttribute("aria-label", `${h.textContent.trim()}の説明`); });
+// Wide tables: the scroll box takes keyboard focus only while it really scrolls sideways, and is named by its card's heading.
+const scrollRO = new ResizeObserver(es => es.forEach(({ target }) => { const b = target.closest(".scroll") || target; if (!b.matches(".scroll:not(.chips)")) return;
+  if (b.scrollWidth > b.clientWidth + 1) { const h = b.closest(".card,section")?.querySelector("h1,h2"); b.tabIndex = 0; b.setAttribute("role", "region"); if (h) b.setAttribute("aria-label", `${h.textContent.trim()}（横にスクロールできます）`); }
+  else { b.removeAttribute("tabindex"); b.removeAttribute("role"); b.removeAttribute("aria-label"); } }));
+const watchScroll = () => document.querySelectorAll(".scroll:not(.chips)").forEach(b => { if (b._ro) return; b._ro = 1; scrollRO.observe(b); b.firstElementChild && scrollRO.observe(b.firstElementChild); });
+watchScroll(); new MutationObserver(watchScroll).observe(document.body, { childList: true, subtree: true });
+document.querySelector(".skip")?.addEventListener("click", e => { e.preventDefault(); $("main").focus(); });
 
 function tick() { $("clock").textContent = new Date().toLocaleString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }); }
 $("copyinv").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("invite").textContent); $("copyinv").textContent = "コピーしました"; } catch {} });
@@ -1358,7 +1385,7 @@ else {
     const sites = mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : 0;
     const keys = Object.keys(idx).filter(k => !["lat", "lng"].includes(k)).slice(0, 6);
     show(`<p><b>${mode === "sites" ? `${sites}か所・${rows.length}行` : `${rows.length}台`}</b>を取り込みます。</p>
-      <div class="scroll" tabindex="0"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="scroll"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
       ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
       ${rows.some(o => o.rough) ? `<p class="mut">${new Set(rows.filter(o => o.rough).map(o => o.name)).size}か所は番地まで見つからず、位置は町名までです（${esc(rows.find(o => o.rough).name)} など）。到着の記録がずれるときは、取り込んだあとに位置を直してください。</p>` : ""}
