@@ -98,7 +98,17 @@ const M = dark ? { bg: "#0b0b0d", water: "#0d1622", road: "#2a2a30", major: "#3a
                : { bg: "#eef0ef", water: "#cddbe6", road: "#ffffff", major: "#fbe9c6", park: "#dde8d6", building: "#e2e4e3", rail: "#9a9ea2", label: "#3a3c3e", minor: "#6a6e72", halo: "#ffffff", depot: "#141516" };
 const JA = ["coalesce", ["get", "name:ja"], ["get", "name"]];
 const paper = M.bg;
+// Apple Maps when a MapKit token is set (map type switch: 地図 / 地図＋写真 / 写真); OpenFreeMap otherwise.
+let amap = null;
 function makeMap() {
+  if (window.AppleMap?.available()) {
+    AppleMap.create($("map"), { center: depot, dark }).then(a => { amap = a; mapReady = true; drawMap(); fit(); })
+      .catch(() => makeLibreMap());
+    return;
+  }
+  makeLibreMap();
+}
+function makeLibreMap() {
   if (!window.maplibregl) return;
   try {
     map = new maplibregl.Map({
@@ -160,6 +170,16 @@ function upsert(id, data, layer) {
 }
 let cut = Infinity;
 function drawMap() {
+  if (amap) {
+    const on = t => !sel || sel === t.vehicle_id, upto = t => t.points.filter(p => p[0] <= cut);
+    const lines = speed.filter(s => (!sel || s.vehicle_id === sel) && new Date(s.started_at).getTime() <= cut && s.path)
+      .map(s => ({ coords: s.path, color: "#b4570f", width: 12, opacity: 0.3 }))
+      .concat(tracks.map(t => ({ coords: upto(t).map(p => [p[1], p[2]]), color: t.ink, width: 3, opacity: on(t) ? 1 : 0.15 })));
+    const dots = tracks.map(t => { const p = upto(t).at(-1); return p && { coord: [p[1], p[2]], color: t.ink, stroke: M.halo, opacity: on(t) ? 1 : 0.25 }; }).filter(Boolean)
+      .concat([{ coord: depot, fill: M.halo, stroke: M.depot, ring: 2.5, size: 13, label: "営業所" }]);
+    amap.draw({ lines, dots });
+    return;
+  }
   if (!map || !mapReady) return;
   const lines = tracks.map(t => {
     const pts = t.points.filter(p => p[0] <= cut);
@@ -176,9 +196,10 @@ function drawMap() {
 let fitT = 0;
 new ResizeObserver(() => { if (!map) return; map.resize(); clearTimeout(fitT); fitT = setTimeout(fit, 150); }).observe(document.querySelector("#v-today .mapwrap"));
 function fit() {
-  if (!map) return;
+  if (!map && !amap) return;
   const pts = tracks.filter(t => !sel || t.vehicle_id === sel).flatMap(t => t.points.map(p => [p[1], p[2]]));
   if (pts.length < 2) return;
+  if (amap) return amap.fit(pts, !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
   map.fitBounds(b, { padding: { top: 56, bottom: 28, left: 24, right: 24 }, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600, maxZoom: 15.5 });
 }

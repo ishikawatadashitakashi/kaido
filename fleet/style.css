@@ -458,3 +458,9 @@ body{min-height:100vh;min-height:100dvh}
 .neart .num{text-align:right}.neart .num small{justify-content:flex-end}
 .neart td.act{text-align:right;vertical-align:middle;white-space:nowrap}
 .neart b{font-weight:600}
+
+/* Map type switch (Apple Maps): a plain segmented control under the van chips, top-right */
+.maptype{position:absolute;right:12px;top:54px;display:flex;background:var(--sheet);border:1px solid var(--control);border-radius:var(--r-control);overflow:hidden;z-index:3}
+.maptype button{min-height:30px;border:0;border-radius:0;background:none;color:var(--text);font-size:12px;font-weight:500;padding:0 10px}
+.maptype button+button{border-left:1px solid var(--control)}
+.maptype button[aria-pressed="true"]{background:var(--text);color:var(--sheet)}
