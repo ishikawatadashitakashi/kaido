@@ -30,7 +30,8 @@
   }
 
   const C = (lon, lat) => new mapkit.Coordinate(lat, lon);
-  const typeOf = t => ({ standard: mapkit.Map.MapTypes.Standard, hybrid: mapkit.Map.MapTypes.Hybrid, satellite: mapkit.Map.MapTypes.Satellite }[t] || mapkit.Map.MapTypes.Standard);
+  // 地図 uses Apple's muted style: labels stay, colours step back so the drive lines read clearly.
+  const typeOf = t => ({ standard: mapkit.Map.MapTypes.MutedStandard, hybrid: mapkit.Map.MapTypes.Hybrid, satellite: mapkit.Map.MapTypes.Satellite }[t] || mapkit.Map.MapTypes.Standard);
 
   // One map in a container. Lines: [{ coords: [[lon, lat]...], color, width, opacity }]; dots: [{ coord: [lon, lat], color, ring, size, opacity }].
   async function create(el, { center, dark, switcher = true } = {}) {
@@ -38,7 +39,8 @@
     const saved = localStorage.getItem(KEY) || "standard";
     const map = new mapkit.Map(el, {
       mapType: typeOf(saved),
-      colorScheme: dark ? mapkit.Map.ColorSchemes.Dark : mapkit.Map.ColorSchemes.Light,
+      // Always the dark scheme: bright van colours stand out on it, in light or dark pages alike.
+      colorScheme: mapkit.Map.ColorSchemes.Dark,
       showsCompass: mapkit.FeatureVisibility.Hidden,
       showsMapTypeControl: false,
       showsZoomControl: true,
@@ -71,7 +73,7 @@
         if (overlays.length) map.removeOverlays(overlays);
         if (annots.length) map.removeAnnotations(annots);
         overlays = lines.filter(l => l.coords.length > 1).map(l => new mapkit.PolylineOverlay(l.coords.map(p => C(p[0], p[1])), {
-          style: new mapkit.Style({ strokeColor: l.color, lineWidth: l.width || 3, strokeOpacity: l.opacity ?? 1, lineCap: "round", lineJoin: "round" })
+          style: new mapkit.Style({ strokeColor: l.color, lineWidth: l.width || 4, strokeOpacity: l.opacity ?? 1, lineCap: "round", lineJoin: "round" })
         }));
         annots = dots.map(d => new mapkit.Annotation(C(d.coord[0], d.coord[1]), () => {
           const e = document.createElement("div");

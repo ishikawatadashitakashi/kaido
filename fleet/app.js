@@ -174,9 +174,9 @@ function drawMap() {
     const on = t => !sel || sel === t.vehicle_id, upto = t => t.points.filter(p => p[0] <= cut);
     const lines = speed.filter(s => (!sel || s.vehicle_id === sel) && new Date(s.started_at).getTime() <= cut && s.path)
       .map(s => ({ coords: s.path, color: "#b4570f", width: 12, opacity: 0.3 }))
-      .concat(tracks.map(t => ({ coords: upto(t).map(p => [p[1], p[2]]), color: t.ink, width: 3, opacity: on(t) ? 1 : 0.15 })));
-    const dots = tracks.map(t => { const p = upto(t).at(-1); return p && { coord: [p[1], p[2]], color: t.ink, stroke: M.halo, opacity: on(t) ? 1 : 0.25 }; }).filter(Boolean)
-      .concat([{ coord: depot, fill: M.halo, stroke: M.depot, ring: 2.5, size: 13, label: "営業所" }]);
+      .concat(tracks.map(t => ({ coords: upto(t).map(p => [p[1], p[2]]), color: t.ink, width: 4, opacity: on(t) ? 1 : 0.2 })));
+    const dots = tracks.map(t => { const p = upto(t).at(-1); return p && { coord: [p[1], p[2]], color: t.ink, stroke: "#fff", opacity: on(t) ? 1 : 0.25 }; }).filter(Boolean)
+      .concat([{ coord: depot, fill: "#000", stroke: "#fff", ring: 2.5, size: 13, label: "営業所" }]);
     amap.draw({ lines, dots });
     return;
   }
