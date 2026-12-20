@@ -3,13 +3,15 @@
 const cfg = window.KAIDO_FLEET || {};
 const live = !!(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
 const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
-const D = window.KF_DEMO;
+const D = { depot: [139.7454, 35.6012] }; // fallback map centre (Shinagawa) until the office depot loads
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hm = iso => iso ? new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "—";
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 let day = localDay(), depot = D.depot;
 const isToday = () => day === localDay();
+const vanNo = n => parseInt(String(n).replace(/\D/g, ""), 10) || 1e9;
+const byVan = (a, b) => vanNo(a.name ?? a.vehicle) - vanNo(b.name ?? b.vehicle);
 const daysTo = s => Math.round((new Date(s + "T00:00:00") - new Date(localDay() + "T00:00:00")) / 864e5);
 
 // ---------- data ----------
@@ -21,7 +23,7 @@ const api = {
     const { data: c } = await sb.from("companies").select("invite_code").single();
     return { name: m.display_name, office: m.offices?.name || "", invite: c?.invite_code, role: m.role };
   },
-  async board() { if (!live) return D.board; const { data, error } = await sb.rpc("day_board", { p_day: day }); if (error) throw error; return data || []; },
+  async board() { const { data, error } = await sb.rpc("day_board", { p_day: day }); if (error) throw error; return (data || []).sort(byVan); },
   async depot() { if (!live) return D.depot; const { data } = await sb.rpc("my_depot"); return Array.isArray(data) ? data : D.depot; },
   async approve(id) { if (!live) return; const { error } = await sb.rpc("approve_report", { report_id: id }); if (error) throw error; },
   async stats(from, to) { if (!live) return []; const { data } = await sb.rpc("van_stats", { p_from: from, p_to: to }); return data || []; },
@@ -31,7 +33,11 @@ const api = {
     const { data } = await sb.rpc("day_tracks", { p_day: day }); return (data || []).map(t => ({ ...t, points: t.points || [] }));
   },
   async speed() { if (!live) return D.speed_events; const { data } = await sb.rpc("day_speed_events", { p_day: day }); return data || []; },
-  async vehicles() { if (!live) return D.vehicles; const { data } = await sb.from("vehicles").select("*").order("name"); return data || []; },
+  async vehicles() { const { data } = await sb.from("vehicles").select("*"); return (data || []).sort(byVan); },
+  async vanDays(from, to) { const { data } = await sb.rpc("van_days", { p_from: from, p_to: to }); return data || []; },
+  async spots(from, to) { const { data } = await sb.rpc("park_spots", { p_from: from, p_to: to }); return data || []; },
+  async plans(from, to) { const { data } = await sb.rpc("route_plans_list", { p_from: from, p_to: to }); return data || []; },
+  async plan(v, d) { const { data } = await sb.rpc("route_plan_detail", { p_vehicle: v, p_day: d }); return data; },
   async records(from, to) {
     if (!live) return D.checks.filter(c => { const d = localDay(new Date(c.checked_at)); return d >= from && d <= to; });
     const { data } = await sb.rpc("check_records", { p_from: from, p_to: to }); return data || [];
@@ -211,7 +217,8 @@ $("cform").addEventListener("submit", async e => {
   catch (err) { $("cbody").textContent = "保存できませんでした: " + err.message; }
 });
 
-function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; sel = null; $("replay").hidden = true; cut = Infinity; loadToday().then(() => setTimeout(fit, 50)); }
+const dayLabel = () => { $("daytext").textContent = new Date(day + "T12:00:00").toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" }); };
+function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; dayLabel(); sel = null; $("replay").hidden = true; cut = Infinity; loadToday().then(() => setTimeout(fit, 50)); }
 $("day").addEventListener("change", e => e.target.value && setDay(e.target.value));
 $("dtoday").addEventListener("click", () => setDay(localDay()));
 const shift = n => { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() + n); setDay(localDay(d)); };
@@ -257,17 +264,76 @@ $("vform").addEventListener("submit", async e => {
 function alertErr(err) { $("demo-note").hidden = false; $("demo-note").textContent = "エラー: " + err.message; }
 
 // ---------- routing ----------
+let pmap = null, smap = null, plans = [];
+function miniMap(id) {
+  if (!window.maplibregl) return null;
+  const m = new maplibregl.Map({ container: id, center: depot, zoom: 12.6, attributionControl: { compact: true },
+    style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] } });
+  m.on("error", () => {});
+  m.on("load", () => { try {
+    m.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" });
+    m.addLayer({ id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": M.water } });
+    m.addLayer({ id: "roads", type: "line", source: "omt", "source-layer": "transportation", paint: { "line-color": M.road, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 16, 3] } });
+  } catch (e) {} m._ready = true; m.fire("kfready"); });
+  return m;
+}
+const whenReady = (m, f) => m && (m._ready ? f() : m.once("kfready", f));
+function put(m, id, data, layer) { if (m.getSource(id)) m.getSource(id).setData(data); else { m.addSource(id, { type: "geojson", data }); m.addLayer({ id, source: id, ...layer }); } }
+const fitTo = (m, coords) => { if (coords.length < 2) return; const b = coords.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(coords[0], coords[0])); m.fitBounds(b, { padding: 40, duration: 0, maxZoom: 15 }); };
+async function showPlan(i) {
+  const p = plans[i]; if (!p) return;
+  document.querySelectorAll("#sugg button").forEach((b, k) => b.classList.toggle("on", k === i));
+  const d = await api.plan(p.vehicle_id, p.day); if (!d) return;
+  const actual = (d.actual || []).map(g => ({ type: "Feature", properties: {}, geometry: g }));
+  const best = d.best ? [{ type: "Feature", properties: {}, geometry: d.best }] : [];
+  $("plegend").innerHTML = `<span><i style="background:${esc(p.ink)};opacity:.35"></i>実際 ${(p.actual_m / 1000).toFixed(1)} km</span><span><i style="background:${esc(p.ink)}"></i>提案 ${(p.best_m / 1000).toFixed(1)} km</span>`;
+  whenReady(pmap, () => {
+    put(pmap, "actual", fc(actual), { type: "line", paint: { "line-color": p.ink, "line-width": 5, "line-opacity": 0.3 }, layout: { "line-cap": "round", "line-join": "round" } });
+    put(pmap, "best", fc(best), { type: "line", paint: { "line-color": p.ink, "line-width": 2.5 }, layout: { "line-cap": "round", "line-join": "round" } });
+    put(pmap, "pdepot", fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]), { type: "circle", paint: { "circle-radius": 6, "circle-color": M.halo, "circle-stroke-color": M.depot, "circle-stroke-width": 2.5 } });
+    pmap.getSource("actual").setData(fc(actual)); pmap.getSource("best").setData(fc(best)); pmap.getSource("pdepot").setData(fc([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: depot } }]));
+    fitTo(pmap, [...actual, ...best].flatMap(f => f.geometry.coordinates));
+  });
+}
+function kmChart(rows) {
+  const days = [...new Set(rows.map(r => r.day))].sort(), vansIn = [...new Map(rows.map(r => [r.vehicle_id, r])).values()].sort(byVan);
+  if (!days.length) { $("kmchart").innerHTML = `<p class="empty">まだ運行記録がありません。</p>`; return; }
+  const tot = days.map(d => rows.filter(r => r.day === d).reduce((s, r) => s + +r.km, 0)), max = Math.max(...tot) || 1;
+  const W = 1000, H = 220, L = 8, B = 22, T = 10, bw = (W - L) / days.length;
+  let g = "";
+  days.forEach((d, i) => {
+    let y = H - B;
+    for (const v of vansIn) { const r = rows.find(r => r.day === d && r.vehicle_id === v.vehicle_id); if (!r) continue; const h = (+r.km / max) * (H - B - T); y -= h;
+      g += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" fill="${esc(v.ink)}"><title>${esc(v.vehicle)} ${md(d)} ${(+r.km).toFixed(1)} km</title></rect>`; }
+    if (i % 7 === 0 || i === days.length - 1) g += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${new Date(d + "T12:00:00").toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" })}</text>`;
+  });
+  g += `<text x="${L}" y="${T + 2}">${Math.round(max)} km</text>`;
+  $("kmchart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="日ごとの走行距離">${g}</svg>`;
+}
 async function loadInsights() {
   const to = new Date(), from = new Date(); from.setDate(from.getDate() - 30);
-  const st = (await api.stats(localDay(from), localDay(to))).filter(v => v.days > 0);
-  const kps = st.map(v => +v.km_per_stop).filter(Boolean).sort((a, b) => a - b), med = kps[Math.floor(kps.length / 2)] || 0, max = kps[kps.length - 1] || 1;
-  const worst = [...st].sort((a, b) => b.km_per_stop - a.km_per_stop)[0];
-  if (worst && med && worst.km_per_stop > med * 1.08) {
-    const perDay = (worst.km_per_stop - med) * worst.stops / worst.days;
-    $("idea").innerHTML = `<b><span class="van" style="background:${esc(worst.ink)}"></span>${esc(worst.vehicle)}：1訪問あたり ${(+worst.km_per_stop).toFixed(2)} km（営業所の中央値 ${med.toFixed(2)} km）</b><p>訪問順と担当エリアを見直すと、1日あたり約 ${perDay.toFixed(1)} km 短くなる見込みです（目安）。データが3か月たまると、道路ごとの所要時間から具体的な順番を提案します。</p>`;
-  } else $("idea").innerHTML = `<b>ルートの提案</b><p>${st.length ? "大きな差はありません。" : "運行記録がたまると、ここに提案が出ます。"}</p>`;
+  const F = localDay(from), T = localDay(to);
+  const [st0, vd, sp, pl] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T)]);
+  const st = st0.filter(v => v.days > 0).sort(byVan), max = Math.max(...st.map(v => +v.km_per_stop || 0), 0.01);
+  // One suggestion per van (its biggest), most to gain first
+  const seen = new Set(); plans = pl.filter(p => !seen.has(p.vehicle_id) && seen.add(p.vehicle_id)).slice(0, 6);
+  const total = pl.reduce((s, p) => s + +p.saving_m, 0) / 1000;
+  $("sugg").innerHTML = plans.length ? `<p class="mut" style="padding:0 16px 10px;margin:0">30日で合計 ${total.toFixed(0)} km 短くできた計算です（${pl.length}件）。</p>` + plans.map((p, i) => `<button data-i="${i}"><span><b><span class="van" style="background:${esc(p.ink)}"></span>${md(p.day)} ${esc(p.vehicle)}</b><p>同じ訪問先で ${(p.actual_m / 1000).toFixed(1)} → ${(p.best_m / 1000).toFixed(1)} km</p></span><span class="save">−${(p.saving_m / 1000).toFixed(1)} km</span></button>`).join("")
+    : `<p class="empty">運行記録がたまると、ここに提案が出ます。</p>`;
+  if (!pmap) pmap = miniMap("pmap"); else pmap.resize();
+  if (plans.length) showPlan(0);
+  kmChart(vd);
+  const top = sp.slice(0, 8), mx = Math.max(...sp.map(s => s.total_min), 1);
+  $("spots").innerHTML = top.map(s => `<div class="spot"><b>${esc(s.name.replace(/^S-\d+\s*/, ""))}</b><span>${Math.floor(s.total_min / 60)}時間${s.total_min % 60}分・${s.visits}回</span></div>`).join("") || `<p class="empty">まだ記録がありません。</p>`;
+  if (!smap) smap = miniMap("smap"); else smap.resize();
+  whenReady(smap, () => {
+    put(smap, "spots", fc(sp.map(s => ({ type: "Feature", properties: { r: 4 + 14 * s.total_min / mx, n: s.name }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } }))),
+      { type: "circle", paint: { "circle-radius": ["get", "r"], "circle-color": dark ? "#F0924A" : "#E07A2C", "circle-opacity": 0.55, "circle-stroke-color": dark ? "#F0924A" : "#E07A2C", "circle-stroke-width": 1 } });
+    fitTo(smap, sp.map(s => [s.lon, s.lat]));
+  });
   $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${v.drive_h}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h ?? "—"}</td><td class="num">${v.dwell_min}<small> 分</small></td><td><span class="kps"><i style="width:${Math.round(110 * v.km_per_stop / max)}px;background:${esc(v.ink)}"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">まだ運行記録がありません。</p></td></tr>`;
 }
+$("sugg").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) showPlan(+b.dataset.i); });
 const views = { today: loadToday, vehicles: loadVehicles, insights: loadInsights, records: loadRecords, team: loadTeam };
 function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
@@ -286,7 +352,7 @@ async function start() {
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   const to = new Date(), from = new Date(); from.setDate(from.getDate() - 30);
   $("from").value = localDay(from); $("to").value = localDay(to);
-  $("day").value = day; $("day").max = localDay();
+  $("day").value = day; $("day").max = localDay(); dayLabel();
   depot = await api.depot().catch(() => D.depot);
   makeMap(); route(); setTimeout(fit, 400);
   tick(); setInterval(tick, 30000);
@@ -294,7 +360,7 @@ async function start() {
   if (live) sb.channel("alerts").on("postgres_changes", { event: "INSERT", schema: "public", table: "alerts" }, () => loadToday()).subscribe();
 }
 
-if (!live) { $("demo-note").hidden = false; start(); }
+if (!live) { $("demo-note").hidden = false; $("demo-note").textContent = "config.js にサーバーの設定がありません。"; }
 else {
   $("signout").hidden = false;
   $("signout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=5" rel="stylesheet">
+<link href="style.css?v=6" rel="stylesheet">
 </head>
 <body>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
@@ -35,7 +35,7 @@
  <section id="v-today" class="view">
   <div class="title">
    <div><h1 id="daytitle">今日の運行</h1><p id="finding" class="sub"></p></div>
-   <div class="dayrow"><button class="btn ghost icon" id="dprev" aria-label="前の日">‹</button><input type="date" id="day" aria-label="日付"><button class="btn ghost icon" id="dnext" aria-label="次の日">›</button><button class="btn ghost" id="dtoday">今日</button></div>
+   <div class="dayrow"><button class="btn ghost icon" id="dprev" aria-label="前の日">‹</button><label class="daylbl"><span id="daytext"></span><input type="date" id="day" aria-label="日付"></label><button class="btn ghost icon" id="dnext" aria-label="次の日">›</button><button class="btn ghost" id="dtoday">今日</button></div>
    <a class="btn" id="todo" href="#vehicles" hidden>車両を追加</a>
   </div>
   <div class="kp" id="kpis"></div>
@@ -78,7 +78,24 @@
 
  <section id="v-insights" class="view" hidden>
   <div class="title"><div><h1>分析</h1><p class="sub">過去30日の車両ごとの数字です。データがたまるほど、ルートの提案が正確になります。</p></div></div>
-  <div class="card idea" id="idea"></div>
+  <div class="ins">
+   <div class="card">
+    <div class="ch"><h2>ルートの提案</h2><span class="mut">同じ訪問先を、道路上で一番短い順番に並べ替えた場合</span></div>
+    <div class="sugg" id="sugg"></div>
+   </div>
+   <div class="card mapwrap small"><div id="pmap" role="img" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
+  </div>
+  <div class="card chart">
+   <div class="ch"><h2>日ごとの走行距離</h2><span class="mut">車両の色で積み上げ</span></div>
+   <div id="kmchart"></div>
+  </div>
+  <div class="ins">
+   <div class="card">
+    <div class="ch"><h2>長く停まる場所</h2><span class="mut">過去30日の合計</span></div>
+    <div class="list" id="spots"></div>
+   </div>
+   <div class="card mapwrap small"><div id="smap" role="img" aria-label="停車場所"></div></div>
+  </div>
   <div class="scroll"><table id="itable"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">訪問/時間</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div>
  </section>
 
@@ -126,8 +143,7 @@
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=5"></script>
-<script src="demo.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
