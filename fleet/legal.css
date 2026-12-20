@@ -1,0 +1,17 @@
+/* Kaidō Fleet legal pages: plain reading layout, same type and colours as the dashboard */
+:root{color-scheme:light dark;--text:light-dark(#141516,#ececec);--muted:light-dark(#5e6163,#9a9ea2);--bg:light-dark(#fff,#000);--line:light-dark(#e4e5e7,#2a2b2e)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.8 "IBM Plex Sans JP","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:48px 24px 96px}
+header a{color:var(--muted);text-decoration:none;font-size:14px}
+h1{font-size:28px;line-height:1.35;margin:24px 0 6px}
+.meta{color:var(--muted);font-size:14px;margin:0 0 32px}
+h2{font-size:19px;margin:36px 0 8px}
+p,li{margin:0 0 10px}
+ul,ol{padding-left:1.4em}
+table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-top:1px solid var(--line)}
+th{width:34%;font-weight:600}
+.note{color:var(--muted);font-size:14px}
+nav.legal{margin-top:48px;display:flex;gap:20px;font-size:14px}
+nav.legal a{color:var(--muted)}
