@@ -52,7 +52,7 @@ const api = {
   async detectorUses(id) { const { data } = await sb.rpc("detector_uses", { p_detector: id }); return data || 0; },
   async addDetector(d) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("detectors").insert({ ...d, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async detectorChecked(id) { const { error } = await sb.from("detectors").update({ checked_on: localDay() }).eq("id", id); if (error) throw error; },
-  async managers() { const { data } = await sb.from("safety_managers").select("*").is("ended_on", null).order("role").order("appointed_on"); return data || []; },
+  async managers() { const { data } = await sb.from("safety_managers").select("*").is("ended_on", null).order("appointed_on"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async addManager(m) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("safety_managers").insert({ ...m, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async endManager(id) { const { error } = await sb.from("safety_managers").update({ ended_on: localDay() }).eq("id", id); if (error) throw error; },
   async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role").order("role"); return data || []; },
@@ -445,7 +445,8 @@ async function start() {
   const me = await api.me();
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   const to = new Date(), from = new Date(); from.setDate(from.getDate() - 30);
-  $("month").value = localDay().slice(0, 7);
+  // Records are kept a year: the last 13 months, labelled in Japanese
+  $("month").innerHTML = [...Array(13)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); const v = localDay(d).slice(0, 7); return `<option value="${v}">${d.getFullYear()}年${d.getMonth() + 1}月</option>`; }).join("");
   $("day").value = day; $("day").max = localDay(); dayLabel();
   depot = await api.depot().catch(() => D.depot);
   makeMap(); route(); setTimeout(fit, 400);
