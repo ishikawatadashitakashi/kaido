@@ -84,11 +84,12 @@
         if (annots.length) map.addAnnotations(annots);
       },
       fit(coords, animate = true) {
-        if (!coords.length) return;
-        let n = -90, s = 90, e = -180, w = 180;
-        for (const [lon, lat] of coords) { n = Math.max(n, lat); s = Math.min(s, lat); e = Math.max(e, lon); w = Math.min(w, lon); }
-        const pad = 0.12, dy = Math.max((n - s) * pad, 0.002), dx = Math.max((e - w) * pad, 0.002);
-        map.setRegionAnimated(new mapkit.BoundingRegion(n + dy, e + dx, s - dy, w - dx).toCoordinateRegion(), animate);
+        if (coords.length < 2) return;
+        // showItems frames exactly what is drawn, minus the map's padding (the chips on top)
+        const probe = new mapkit.PolylineOverlay(coords.map(p => C(p[0], p[1])), { style: new mapkit.Style({ strokeOpacity: 0, lineWidth: 1 }) });
+        map.addOverlay(probe);
+        map.showItems([probe], { animate, padding: new mapkit.Padding(40, 24, 24, 24) });
+        setTimeout(() => map.removeOverlay(probe), 50);
       },
       resize() {},
       destroy() { map.destroy(); bar?.remove(); }
