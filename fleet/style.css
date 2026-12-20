@@ -747,3 +747,14 @@ tr:hover .rowmenu summary{opacity:1}
 .imform{max-width:640px}
 .imt{font-size:13px}.imt td,.imt th{white-space:nowrap}
 #imprev .wa{font-size:13px}
+
+/* はじめの準備 */
+.setup{margin-bottom:16px}
+.setup ol{list-style:none;margin:0;padding:4px 16px 12px}
+.setup li{display:grid;grid-template-columns:20px auto 1fr;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.setup li:first-child{border-top:0}
+.setup li i{width:12px;height:12px;border-radius:50%;border:2px solid var(--border)}
+.setup li.ok i{background:var(--text);border-color:var(--text)}
+.setup li.ok span{color:var(--muted)}
+.setup li small{color:var(--muted)}
+@media (max-width:700px){.setup li{grid-template-columns:20px 1fr}.setup li small{grid-column:2}}

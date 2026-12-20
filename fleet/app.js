@@ -378,9 +378,29 @@ $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListen
 async function loadToday() {
   [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
   rollBadge();
-  chips(); renderToday(); drawMap();
+  chips(); renderToday(); drawMap(); setupCard();
   $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新` : "";
   $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
+}
+
+// はじめの準備: a brand-new company sees the five things to set up, in order, each one a link to where it is
+// done. Steps tick off from real data; the card goes away when all are done (or on 「あとで」 for this browser).
+async function setupCard() {
+  const box = $("setup");
+  if (setupCard.done || (demo && !/[?&]setup/.test(location.search)) || !live || localStorage.getItem("kf.setupLater") === "1") { box.hidden = true; return; }
+  const [team, dets, mgrs, sites] = await Promise.all([api.team().catch(() => []), api.detectors().catch(() => []), api.managers().catch(() => []), api.sites().catch(() => [])]);
+  const steps = [
+    [vans.length > 0, "車両を登録する", "#vehicles", "1台ずつ追加するか、CSVでまとめて取り込めます。"],
+    [(mgrs || []).some(m => !m.ended_on), "安全運転管理者を登録する", "#team", "記録簿に確認者の役職が入ります。"],
+    [(dets || []).some(d => !d.retired_on), "アルコール検知器を登録する", "#settings", "事務所の据置型と、携帯型を登録します。"],
+    [(team || []).some(m => m.role === "driver"), "ドライバーを招待する", "#team", "招待コードをドライバーに渡すと、iPhoneのアプリで始められます。"],
+    [(sites || []).length > 0, "顧客と機器を取り込む", "#sites", "いまの顧客一覧をCSVで取り込めます。"]];
+  const left = steps.filter(s => !s[0]).length;
+  box.hidden = !left;
+  if (!left) { setupCard.done = true; return; }
+  box.innerHTML = `<div class="ch"><h2>はじめの準備</h2><span class="row"><span class="mut">${steps.length - left} / ${steps.length} 完了</span><button class="btn ghost sm" id="setuplater">あとで</button></span></div>
+    <ol>${steps.map(([ok, t, href, sub]) => `<li class="${ok ? "ok" : ""}"><i></i>${ok ? `<span>${t}</span>` : `<a href="${href}">${t}</a>`}<small>${ok ? "完了" : sub}</small></li>`).join("")}</ol>`;
+  $("setuplater").onclick = () => { localStorage.setItem("kf.setupLater", "1"); box.hidden = true; };
 }
 
 // ---------- other views ----------
