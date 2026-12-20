@@ -378,7 +378,7 @@ $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListen
 async function loadToday() {
   [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
   rollBadge();
-  chips(); renderToday(); drawMap(); setupCard();
+  chips(); renderToday(); drawMap(); setupCard().catch(() => {});
   $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新` : "";
   $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
 }
@@ -387,20 +387,29 @@ async function loadToday() {
 // done. Steps tick off from real data; the card goes away when all are done (or on 「あとで」 for this browser).
 async function setupCard() {
   const box = $("setup");
-  if (setupCard.done || (demo && !/[?&]setup/.test(location.search)) || !live || localStorage.getItem("kf.setupLater") === "1") { box.hidden = true; return; }
-  const [team, dets, mgrs, sites] = await Promise.all([api.team().catch(() => []), api.detectors().catch(() => []), api.managers().catch(() => []), api.sites().catch(() => [])]);
+  const later = +localStorage.getItem("kf.setupLater") || 0;   // 「あとで」 = 7 days
+  if (setupCard.done || (demo && !/[?&]setup/.test(location.search)) || !live || Date.now() - later < 7 * 864e5) { box.hidden = true; return; }
+  // Only on opening 今日, not on the 1-minute refresh: the check costs a few calls.
+  if (setupCard.at && Date.now() - setupCard.at < 10 * 6e4) return;
+  setupCard.at = Date.now();
+  const F = Symbol("failed"), get = p => p.catch(() => F);
+  const [team, dets, mgrs, sites, pin] = await Promise.all([get(api.team()), get(api.detectors()), get(api.managers()), get(api.sites()), get(api.pinState())]);
+  if ([team, dets, mgrs].includes(F)) { box.hidden = true; return; }   // never show steps as undone because a call failed
+  const office = (dets || []).some(d => !d.retired_on && d.kind === "office");
+  // [done, title, link, note, optional]
   const steps = [
     [vans.length > 0, "車両を登録する", "#vehicles", "1台ずつ追加するか、CSVでまとめて取り込めます。"],
-    [(mgrs || []).some(m => !m.ended_on), "安全運転管理者を登録する", "#team", "記録簿に確認者の役職が入ります。"],
+    [(mgrs || []).some(m => !m.ended_on), "安全運転管理者を登録する", "#team", "選任したら15日以内に、警察署を通じて公安委員会へ届け出ます（選任届・e-Govでも可）。"],
     [(dets || []).some(d => !d.retired_on), "アルコール検知器を登録する", "#settings", "事務所の据置型と、携帯型を登録します。"],
     [(team || []).some(m => m.role === "driver"), "ドライバーを招待する", "#team", "招待コードをドライバーに渡すと、iPhoneのアプリで始められます。"],
-    [(sites || []).length > 0, "顧客と機器を取り込む", "#sites", "いまの顧客一覧をCSVで取り込めます。"]];
-  const left = steps.filter(s => !s[0]).length;
+    ...(office ? [[pin !== F && pin.state !== "none", "事務所の端末の暗証番号を決める", "#settings", "タブレットでチェックするとき、立ち会った管理者が入れます。", true]] : []),
+    [sites !== F && (sites || []).length > 0, "顧客と機器を取り込む", "#sites", "作業の手配を使う場合。いまの顧客一覧をCSVで取り込めます。", true]];
+  const need = steps.filter(s => !s[4]), left = need.filter(s => !s[0]).length;
   box.hidden = !left;
   if (!left) { setupCard.done = true; return; }
-  box.innerHTML = `<div class="ch"><h2>はじめの準備</h2><span class="row"><span class="mut">${steps.length - left} / ${steps.length} 完了</span><button class="btn ghost sm" id="setuplater">あとで</button></span></div>
-    <ol>${steps.map(([ok, t, href, sub]) => `<li class="${ok ? "ok" : ""}"><i></i>${ok ? `<span>${t}</span>` : `<a href="${href}">${t}</a>`}<small>${ok ? "完了" : sub}</small></li>`).join("")}</ol>`;
-  $("setuplater").onclick = () => { localStorage.setItem("kf.setupLater", "1"); box.hidden = true; };
+  box.innerHTML = `<div class="ch"><h2>はじめの準備</h2><span class="row"><span class="mut">${need.length - left} / ${need.length} 完了</span><button class="btn ghost sm" id="setuplater" title="7日間かくします">あとで</button></span></div>
+    <ol>${steps.map(([ok, t, href, sub, opt]) => `<li class="${ok ? "ok" : ""}"><i></i>${ok ? `<span>${t}</span>` : `<a href="${href}">${t}</a>`}<small>${ok ? "完了" : (opt ? "任意・" : "") + sub}</small></li>`).join("")}</ol>`;
+  $("setuplater").onclick = () => { localStorage.setItem("kf.setupLater", String(Date.now())); box.hidden = true; };
 }
 
 // ---------- other views ----------
@@ -1074,6 +1083,8 @@ function route() {
   if (v === "today" && map) setTimeout(() => map.resize(), 0);
   if (v === "jobs" && jmap) setTimeout(() => jmap.resize(), 0);
 }
+// Opening 今日 (or coming back to it after a step) checks the setup steps again (registered before route).
+addEventListener("hashchange", () => { if (!location.hash || location.hash === "#today") setupCard.at = 0; });
 addEventListener("hashchange", route);
 
 function tick() { $("clock").textContent = new Date().toLocaleString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }); }
