@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
+<title>事務所チェック — Kaidō Fleet</title>
+<style>
+/* 事務所の端末: one shared tablet next to the office detector. Big targets, one question per screen, ~30 seconds. */
+:root{color-scheme:light dark;--text:light-dark(#23221e,#edece9);--muted:light-dark(#6b6862,#a3a09a);--ground:light-dark(#f6f5f2,#0f0f0e);--sheet:light-dark(#fff,#151514);--border:light-dark(#e3e1dc,#2a2927);--raised:light-dark(#efede9,#1f1e1c);--accent:light-dark(#0b6bcb,#4c9be8);--ok:light-dark(#2f7d4f,#6cc08e);--warn:light-dark(#8a5a00,#f0b44c);--warn-bg:light-dark(#fff4dc,#2b2110)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--text);font:18px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic UI","Meiryo",sans-serif;-webkit-text-size-adjust:100%;user-select:none}
+header{display:flex;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid var(--border);background:var(--sheet)}
+header b{font-size:18px}header span{color:var(--muted);font-size:15px}
+header .sp{flex:1}
+main{max-width:980px;margin:0 auto;padding:24px}
+h1{font-size:28px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 20px}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{border:0;border-radius:6px;background:var(--accent);color:#fff;font-weight:700;font-size:20px;padding:18px 28px;min-height:64px}
+.btn.ghost{background:var(--sheet);color:var(--text);border:1px solid var(--border)}
+.btn:disabled{opacity:.45;cursor:default}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.names button{background:var(--sheet);border:1px solid var(--border);border-radius:6px;padding:18px 16px;text-align:left;min-height:88px}
+.names b{display:block;font-size:22px}
+.names small{color:var(--muted);font-size:15px}
+.names .done{opacity:.55}
+.names .done small{color:var(--ok)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-top:28px;gap:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--sheet)}
+.seg button{border:0;background:none;padding:14px 22px;font-size:18px;min-height:56px}
+.seg button.on{background:var(--text);color:var(--sheet);font-weight:700}
+select{font:inherit;font-size:18px;padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--sheet);color:var(--text);min-height:56px}
+.reading{font-size:88px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;margin:8px 0 20px;letter-spacing:.02em}
+.reading.pos{color:var(--warn)}
+.reading small{font-size:24px;font-weight:400;color:var(--muted)}
+.pad{display:grid;grid-template-columns:repeat(3,112px);gap:10px}
+.pad button{height:80px;font-size:30px;border-radius:6px;border:1px solid var(--border);background:var(--sheet)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.photo{width:100%;aspect-ratio:4/3;border-radius:6px;border:1px dashed var(--border);display:grid;place-items:center;background:var(--sheet);color:var(--muted);overflow:hidden}
+.photo img{width:100%;height:100%;object-fit:cover}
+.items{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.items button{display:flex;justify-content:space-between;align-items:center;background:var(--sheet);border:1px solid var(--border);border-radius:6px;padding:16px;font-size:18px;min-height:64px}
+.items button i{font-style:normal;color:var(--ok);font-weight:700}
+.items button.ng{border-color:var(--warn);background:var(--warn-bg)}
+.items button.ng i{color:var(--warn)}
+textarea{width:100%;font:inherit;padding:12px;border-radius:6px;border:1px solid var(--border);background:var(--sheet);color:var(--text);margin-top:12px}
+.msg{padding:14px 16px;border-radius:6px;background:var(--warn-bg);color:var(--warn);margin:16px 0 0}
+.pin{display:flex;gap:14px;margin:0 0 14px}.pin i{width:16px;height:16px;border-radius:50%;border:2px solid var(--muted)}.pin i.on{background:var(--text);border-color:var(--text)}
+.pad span{display:block}
+.done-big{text-align:center;padding:80px 0}
+.done-big b{display:block;font-size:34px;margin-bottom:8px}
+.steps{color:var(--muted);font-size:15px}
+@media (max-width:720px){.split{grid-template-columns:1fr}.pad{grid-template-columns:repeat(3,1fr)}.items{grid-template-columns:1fr}.reading{font-size:64px}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><b>事務所チェック</b><span id="co"></span><span class="sp"></span><span id="clock"></span><button class="btn ghost" id="exit" style="font-size:15px;padding:10px 14px;min-height:0">端末を終了</button></header>
+<main id="app"><p class="sub">読み込み中…</p></main>
+<input type="file" id="cam" accept="image/*" capture="user" hidden>
+<script src="vendor/supabase.js"></script>
+<script src="config.js?v=27"></script>
+<script src="demo/demo-mode.js?v=31"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const hm = t => t ? new Date(t).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }) : "";
+const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const cfg = window.KAIDO_FLEET || {};
+const demo = !!window.KF_DEMO_CLIENT;
+const sb = demo ? window.KF_DEMO_CLIENT : cfg.supabaseUrl ? supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
+const ITEMS = [["brakes", "ブレーキ"], ["tyres", "タイヤ（空気圧・溝）"], ["lights", "灯火類・ウインカー"], ["fluids", "オイル・冷却水"],
+  ["battery", "バッテリー"], ["wipers", "ワイパー"], ["mirrors", "ミラー・窓"], ["warning", "警告灯"]];
+let me = null, drivers = [], vans = [], dets = [], board = [], prevBoard = [], confirmers = [], st = null, idleT = null;
+
+setInterval(() => { $("clock").textContent = hm(new Date()); }, 10000); $("clock").textContent = hm(new Date());
+
+async function boot() {
+  if (!sb) return fail("設定がありません。");
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return fail("この端末は、ダッシュボードに管理者のアカウントでログインしてから開いてください。", true);
+  const { data: m } = await sb.from("members").select("user_id, role, company_id, display_name").eq("user_id", data.session.user.id).single();
+  if (!m || m.role === "driver") return fail("管理者のアカウントでログインした端末でのみ使えます。", true);
+  me = m;
+  // This tablet now stays on this page: the dashboard sends it back here until a manager's PIN unlocks it.
+  const { data: c } = await sb.from("companies").select("name").single(); $("co").textContent = c?.name || "";
+  await reload();
+  // Without a manager PIN nobody could confirm or unlock, so the tablet does not lock until one exists.
+  if (!confirmers.length) return fail("先に管理者の暗証番号を登録してください（ダッシュボードの「設定」→「事務所の端末」）。", true);
+  if (!demo) localStorage.setItem("kf.kiosk", "1");
+  names();
+}
+async function reload() {
+  const y = new Date(Date.now() - 864e5).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  const [mem, v, d, b, pb] = await Promise.all([sb.from("members").select("user_id, display_name, role, active"), sb.from("vehicles").select("id, name, locked_reason"),
+    sb.from("detectors").select("id, name, kind, retired_on"), sb.rpc("day_board", { p_day: today() }), sb.rpc("day_board", { p_day: y })]);
+  const vanNo = n => parseInt(String(n).replace(/\D/g, "")) || 999;
+  drivers = (mem.data || []).filter(x => x.role === "driver" && x.active !== false);
+  vans = (v.data || []).sort((a, z) => vanNo(a.name) - vanNo(z.name));
+  dets = (d.data || []).filter(x => !x.retired_on).sort((a, z) => (a.kind === "office" ? 0 : 1) - (z.kind === "office" ? 0 : 1));
+  board = b.data || []; prevBoard = pb.data || [];
+  confirmers = demo ? [{ user_id: me.user_id, name: "佐藤 一郎", role: "安全運転管理者" }, { user_id: "x2", name: "高橋 誠", role: "副安全運転管理者" }]
+    : ((await sb.rpc("office_confirmers")).data || []);
+}
+const WRONG = "暗証番号が違います。5回まちがえると15分間使えません。";
+const LOCKED = "この暗証番号はロック中です。別の管理者を選ぶか「確認はあとで」で記録し、点呼ページで確認してください。";
+// PIN pad shared by the confirm step and 端末を終了.
+function pinPad(id) { return `<div class="pin" id="${id}d"><i></i><i></i><i></i><i></i></div><div class="pad" id="${id}">${["1","2","3","4","5","6","7","8","9","","0","⌫"].map(k => k ? `<button data-k="${k}">${k}</button>` : "<span></span>").join("")}</div>`; }
+function bindPin(id, onChange) {
+  let v = "";
+  const dots = () => $(id + "d").querySelectorAll("i").forEach((d, i) => d.classList.toggle("on", i < v.length));
+  $(id).onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; idle(); v = b.dataset.k === "⌫" ? v.slice(0, -1) : (v + b.dataset.k).slice(0, 4); dots(); onChange(v); };
+  return { clear() { v = ""; dots(); onChange(v); } };
+}
+function who(list, sel) { return `<div class="seg" id="who">${list.map(c => `<button data-c="${esc(c.user_id)}" class="${c.user_id === sel ? "on" : ""}">${esc(c.name)}</button>`).join("")}</div>`; }
+$("exit").onclick = () => {
+  let sel = null, pin = "";
+  $("app").innerHTML = `<h1>端末を終了</h1><p class="sub">管理者がご自分の名前を選び、暗証番号を入れてください。</p>${who(confirmers, sel)}
+    <div style="margin-top:20px">${pinPad("xp")}</div><p class="msg" id="err" hidden></p>
+    <div class="bar"><button class="btn ghost" id="back">戻る</button><button class="btn" id="go" disabled>終了する</button></div>`;
+  const ok = () => { $("go").disabled = !sel || pin.length !== 4; };
+  $("who").onclick = e => { const b = e.target.closest("[data-c]"); if (!b) return; sel = b.dataset.c; $("who").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); ok(); };
+  const pad = bindPin("xp", v => { pin = v; ok(); });
+  $("back").onclick = names;
+  $("go").onclick = async () => {
+    const r = demo ? { data: "ok" } : await sb.rpc("office_unlock", { p_user: sel, p_pin: pin });
+    if (r.data === "ok") { localStorage.removeItem("kf.kiosk"); location.href = demo ? "./?demo" : "./"; return; }
+    $("err").hidden = false; $("err").textContent = r.data === "locked" ? "この暗証番号はロック中です。別の管理者を選んでください。" : WRONG; pad.clear();
+  };
+};
+function fail(t, link) { if (link) localStorage.removeItem("kf.kiosk"); $("app").innerHTML = `<h1>${esc(t)}</h1>${link ? `<p class="sub"><a href="./">ダッシュボードを開く</a></p>` : ""}`; }
+
+// Step 1: who is checking. Not-yet-done people first.
+function names() {
+  clearTimeout(idleT); st = null;
+  const row = id => board.find(b => b.driver_id === id);
+  const state = id => { const r = row(id); return !r || !r.pre_at ? "pre" : !r.post_at ? "post" : "done"; };
+  const order = { pre: 0, post: 1, done: 2 };
+  const list = [...drivers].sort((a, z) => order[state(a.user_id)] - order[state(z.user_id)] || a.display_name.localeCompare(z.display_name, "ja"));
+  $("app").innerHTML = `<h1>お名前を選んでください</h1><p class="sub">検知器の横で、運転前・運転後のアルコールチェックをします。管理者が対面で確認します。</p>
+    <div class="names">${list.map(d => { const s = state(d.user_id), r = row(d.user_id);
+      return `<button data-u="${esc(d.user_id)}" class="${s === "done" ? "done" : ""}"><b>${esc(d.display_name)}</b><small>${s === "pre" ? "運転前のチェック" : s === "post" ? `運転後のチェック<br>運転前 ${hm(r.pre_at)}` : `本日は完了・${hm(r.post_at)}`}</small></button>`; }).join("")}</div>`;
+  $("app").querySelectorAll("[data-u]").forEach(b => b.onclick = () => start(b.dataset.u, state(b.dataset.u)));
+}
+function idle() { clearTimeout(idleT); idleT = setTimeout(names, 120000); } // back to names after 2 minutes untouched
+
+function start(uid, s) {
+  const d = drivers.find(x => x.user_id === uid);
+  const usual = (board.find(b => b.driver_id === uid) || prevBoard.find(b => b.driver_id === uid) || {}).vehicle_id;
+  st = { uid, name: d.display_name, kind: s === "post" ? "post" : "pre", van: usual || "", det: (dets.find(x => x.kind === "office") || dets[0] || {}).id, mg: "", photo: null, path: null, feel: null, ng: new Set(), note: "", by: null, pin: "" };
+  step1();
+}
+// Step 2: which check and which van (pre-filled), then the reading on a big keypad.
+function step1() {
+  idle();
+  $("app").innerHTML = `<h1>${esc(st.name)}さん</h1><p class="sub steps">1 / 3　チェックと検知器の数値</p>
+    <div class="row"><div class="seg" id="kind"><button data-k="pre" class="${st.kind === "pre" ? "on" : ""}">運転前</button><button data-k="post" class="${st.kind === "post" ? "on" : ""}">運転後</button></div>
+    <select id="van" aria-label="車両"><option value="">車両を選ぶ</option>${vans.map(v => `<option value="${esc(v.id)}" ${v.id === st.van ? "selected" : ""} ${v.locked_reason && st.kind === "pre" ? "disabled" : ""}>${esc(v.name)}${v.locked_reason ? "（ロック中）" : ""}</option>`).join("")}</select>
+    <select id="det" aria-label="検知器">${dets.map(x => `<option value="${esc(x.id)}" ${x.id === st.det ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+    <div class="split" style="margin-top:20px"><div><p class="sub" style="margin:0">検知器に表示された数値（mg/L）</p><div class="reading" id="rd"></div></div>
+    <div class="pad" id="pad">${["1","2","3","4","5","6","7","8","9","0.00","0","⌫"].map(k => `<button data-k="${k}">${k}</button>`).join("")}</div></div>
+    <div class="bar"><button class="btn ghost" id="back">戻る</button><button class="btn" id="next">次へ</button></div>`;
+  const show = () => { const v = st.mg === "" ? "0.00" : st.mg; $("rd").innerHTML = `${v}<small> mg/L</small>`; $("rd").classList.toggle("pos", parseFloat(v) > 0); $("next").disabled = !st.van || !st.det || st.mg === ""; };
+  $("kind").onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; st.kind = b.dataset.k; step1(); };
+  $("van").onchange = e => { st.van = e.target.value; show(); }; $("det").onchange = e => { st.det = e.target.value; };
+  // Digits fill from the right like a detector display: 1, 2 → 0.12. 「0.00」 enters zero in one tap.
+  $("pad").onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; idle(); const k = b.dataset.k;
+    let digits = st.mg.replace(/\D/g, "").replace(/^0+/, "");
+    if (k === "0.00") { st.mg = "0.00"; return show(); }
+    if (k === "⌫") digits = digits.slice(0, -1); else if (digits.length < 3) digits += k;
+    st.mg = digits === "" && k === "⌫" ? "" : (parseInt(digits || "0") / 100).toFixed(2); show(); };
+  $("back").onclick = names; $("next").onclick = step2; show();
+}
+// Step 3: photo of face + detector (required).
+function step2() {
+  idle();
+  $("app").innerHTML = `<h1>写真を撮影</h1><p class="sub steps">2 / 3　顔と検知器の表示が一緒に写るように撮影してください</p>
+    <div class="split"><button class="photo" id="shoot">${st.photo ? `<img src="${st.photo.url}" alt="撮影した写真">` : "タップして撮影"}</button>
+    <div><p>数値　<b>${st.mg} mg/L</b></p><p>車両　<b>${esc(vans.find(v => v.id === st.van)?.name || "")}</b></p>${st.photo ? `<button class="btn ghost" id="again">撮り直す</button>` : ""}</div></div>
+    <div class="bar"><button class="btn ghost" id="back">戻る</button><button class="btn" id="next" ${st.photo ? "" : "disabled"}>次へ</button></div>`;
+  const cam = () => { $("cam").value = ""; $("cam").click(); };
+  $("shoot").onclick = cam; if ($("again")) $("again").onclick = cam;
+  $("back").onclick = step1; $("next").onclick = step3;
+}
+$("cam").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  // Shrink to ~1280px JPEG before upload.
+  const img = await createImageBitmap(f), s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * s), height: Math.round(img.height * s) });
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.7));
+  st.photo = { blob, url: URL.createObjectURL(blob) }; st.path = null; step2();
+};
+// Step 4: feeling, and for 運転前 the daily inspection (all fine by default; tap what is not).
+function step3() {
+  idle();
+  $("app").innerHTML = `<h1>${st.kind === "pre" ? "体調と日常点検" : "体調"}</h1><p class="sub steps">3 / 3　問題がある項目だけタップしてください</p>
+    <div class="row" style="margin-bottom:20px"><span>体調</span><div class="seg" id="feel"><button data-f="1" class="${st.feel === true ? "on" : ""}">良好</button><button data-f="0" class="${st.feel === false ? "on" : ""}">よくない</button></div></div>
+    ${st.kind === "pre" ? `<div class="items" id="items">${ITEMS.map(([k, ja]) => `<button data-i="${k}" class="${st.ng.has(k) ? "ng" : ""}">${ja}<i>${st.ng.has(k) ? "要確認" : "異常なし"}</i></button>`).join("")}</div>` : ""}
+    ${st.ng.size || st.feel === false ? `<textarea id="note" rows="2" placeholder="内容（例：左前タイヤの空気圧が低い）">${esc(st.note)}</textarea>` : ""}
+    <p class="msg" id="err" hidden></p>
+    <div class="bar"><button class="btn ghost" id="back">戻る</button><button class="btn" id="save" ${st.feel === null ? "disabled" : ""}>${clean() && confirmers.length ? "次へ（管理者の確認）" : "記録する"}</button></div>`;
+  $("feel").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return; keepNote(); st.feel = b.dataset.f === "1"; step3(); };
+  if ($("items")) $("items").onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; keepNote(); st.ng.has(b.dataset.i) ? st.ng.delete(b.dataset.i) : st.ng.add(b.dataset.i); step3(); };
+  $("back").onclick = () => { keepNote(); step2(); };
+  $("save").onclick = () => { keepNote(); clean() && confirmers.length ? step4() : save(); };
+}
+const clean = () => parseFloat(st.mg) === 0 && st.feel === true && !st.ng.size;
+// Step 5 (clean checks only): the manager standing there confirms with their own name and PIN.
+function step4() {
+  idle();
+  $("app").innerHTML = `<h1>管理者の確認</h1><p class="sub">立ち会った管理者がご自分の名前を選び、暗証番号を入れてください。${esc(st.name)}さんの ${st.mg} mg/L・体調良好${st.kind === "pre" ? "・点検異常なし" : ""}を対面で確認した記録になります。</p>
+    ${who(confirmers.filter(c => c.user_id !== st.uid), st.by)}<div style="margin-top:20px">${pinPad("cp")}</div><p class="msg" id="err" hidden></p>
+    <div class="bar"><button class="btn ghost" id="later">確認はあとで（点呼の画面）</button><button class="btn" id="go" disabled>確認して記録</button></div>`;
+  const ok = () => { $("go").disabled = !st.by || st.pin.length !== 4; };
+  $("who").onclick = e => { const b = e.target.closest("[data-c]"); if (!b) return; st.by = b.dataset.c; $("who").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); ok(); };
+  st.pad = bindPin("cp", v => { st.pin = v; ok(); });
+  $("later").onclick = () => { st.by = null; st.pin = ""; save(); };
+  $("go").onclick = save;
+}
+function keepNote() { if ($("note")) st.note = $("note").value; }
+async function save() {
+  keepNote(); const btn = $("go") || $("save"); btn.disabled = true; const label = btn.textContent; btn.textContent = "記録中…";
+  const insp = st.kind === "pre" ? Object.fromEntries(ITEMS.map(([k]) => [k, st.ng.has(k) ? "ng" : "ok"])) : {};
+  if (st.note) insp.note = st.note;
+  let res;
+  try {
+    if (demo) res = { saved: true, clean: clean(), confirmed: clean() && !!st.by };
+    else {
+      if (!st.path) { // upload once; a PIN retry reuses it
+        const path = `${me.company_id}/checks/${crypto.randomUUID()}.jpg`;
+        const up = await sb.storage.from("fleet-photos").upload(path, st.photo.blob, { contentType: "image/jpeg" });
+        if (up.error) throw up.error; st.path = path;
+      }
+      const { data, error } = await sb.rpc("office_check", { p_driver: st.uid, p_vehicle: st.van, p_kind: st.kind, p_mg: parseFloat(st.mg), p_detector: st.det,
+        p_photo_path: st.path, p_feeling_ok: st.feel, p_inspection: insp, p_confirm_by: st.by, p_pin: st.by ? st.pin : null });
+      if (error) throw error; res = data;
+    }
+    if (!res.saved) { $("err").hidden = false; $("err").textContent = res.locked ? LOCKED : WRONG; st.pad && st.pad.clear(); btn.textContent = label; return; }
+  } catch (err) { $("err").hidden = false; $("err").textContent = `記録できませんでした：${err.message || err}`; btn.disabled = false; btn.textContent = label; return; }
+  const kind = st.kind === "pre" ? "運転前" : "運転後";
+  $("app").innerHTML = res.clean
+    ? `<div class="done-big"><b>${esc(st.name)}さん　${kind}チェック完了</b><p class="sub">${res.confirmed ? "管理者の対面確認も記録しました。" : "管理者の確認待ちです（点呼の画面）。"}${st.kind === "pre" ? "安全運転でいってらっしゃい。" : "おつかれさまでした。"}</p><button class="btn" id="ok">次の人へ</button></div>`
+    : `<div class="done-big"><b>${esc(st.name)}さん　記録しました</b><p class="msg" style="display:inline-block">${parseFloat(st.mg) > 0 ? `アルコールが検知されました（${st.mg} mg/L）。${st.kind === "pre" ? "車両はロックされました。運転しないでください。" : ""}管理者の指示に従ってください。` : "体調または点検で要確認の項目があります。管理者に伝えてください。"}</p><p><button class="btn" id="ok">次の人へ</button></p></div>`;
+  $("ok").onclick = async () => { await reload().catch(() => {}); names(); };
+  clearTimeout(idleT); idleT = setTimeout(async () => { await reload().catch(() => {}); names(); }, 8000);
+}
+boot().catch(err => fail(`読み込めませんでした：${err.message || err}`));
+}
+</script>
+</body>
+</html>

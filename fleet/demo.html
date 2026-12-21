@@ -14,6 +14,7 @@
   .bar i { display: block; height: 100%; width: 0; background: #111113; transition: width .2s; }
   #log { font-size: 14px; color: #55555b; }
 </style>
+<script>if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
 <body>
 <main class="imp">

@@ -7,9 +7,12 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=32" rel="stylesheet">
+<link href="style.css?v=46" rel="stylesheet">
+<script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
+if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
 <body>
+<a class="skip" href="#main">メインへ移動</a>
 <!-- Shell: tinted L-frame (sidebar 228 + 48px top bar, no rule between) and a white sheet inset 8px right/bottom, radius 16.
      Sheet content: 24px padding. Today grid: 1fr + 384px rail, 24px gap. At 1440: 1440-228-8 = 1204 sheet, 1156 inside, main 748. -->
 <aside class="nav">
@@ -33,34 +36,35 @@
 <header class="bar" hidden><span id="clock"></span></header>
 <p id="demo-note" class="demo" hidden>サンプルデータで表示中</p>
 
-<main class="sheet">
+<main class="sheet" id="main" tabindex="-1">
  <section id="v-today" class="view">
   <div class="title">
    <div><h1><b id="daytitle">今日の運行</b><small id="fresh" class="stamp"></small></h1><p id="finding" class="sub"></p></div>
    <div class="dayrow"><button class="btn ghost icon" id="dprev" aria-label="前の日">‹</button><label class="daylbl"><span id="daytext"></span><input type="date" id="day" aria-label="日付"></label><button class="btn ghost icon" id="dnext" aria-label="次の日">›</button><button class="btn ghost" id="dtoday">今日</button></div>
    <a class="btn" id="todo" href="#vehicles" hidden>車両を追加</a>
   </div>
+  <div class="card setup" id="setup" hidden></div>
   <div class="kp" id="kpis"></div>
   <div class="today">
+   <div class="card rail" id="todaymain">
+    <div class="ch"><h2 id="railh2">対応が必要</h2></div>
+    <div class="list" id="alerts"></div>
+    <h3 class="railh">期限が近い</h3>
+    <div class="list" id="dues"></div>
+   </div>
    <div class="card boardcard">
     <div class="ch"><h2>点検と運行</h2><span class="mut" id="boardcount"></span></div>
     <div class="scroll"><table id="board"><thead><tr><th>車両</th><th>ドライバー</th><th class="num">運転前</th><th class="num">運転後</th><th class="day">6時–22時</th><th class="num">走行</th><th>日報</th></tr></thead><tbody></tbody></table></div>
    </div>
    <div class="side">
     <div class="card mapwrap">
-     <div id="map" role="img" aria-label="今日のルート"></div>
+     <div id="map" role="region" aria-label="今日のルート"></div>
      <div class="chips scroll" id="chips"></div>
      <div class="replay" id="replay" hidden>
       <button id="play" class="icon" aria-label="再生"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg></button>
       <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="再生位置">
       <span id="rtime">--:--</span>
      </div>
-    </div>
-    <div class="card rail">
-     <div class="ch"><h2>対応が必要</h2></div>
-     <div class="list" id="alerts"></div>
-     <h3 class="railh">期限が近い</h3>
-     <div class="list" id="dues"></div>
     </div>
    </div>
   </div>
@@ -76,17 +80,18 @@
    <div class="card">
     <div class="ch"><h2>担当者ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れそう</span></div>
     <div class="scroll" id="gantt"></div>
+    <div class="jlist" id="jlist"></div>
    </div>
    <div class="side">
     <div class="card" id="jdetail"><p class="empty">予定をクリックすると、詳細と手配がここに表示されます。</p></div>
-    <div class="card mapwrap jm"><div id="jmap" role="img" aria-label="現場と近くの車両"></div></div>
+    <div class="card mapwrap jm"><div id="jmap" role="region" aria-label="現場と近くの車両"></div></div>
    </div>
   </div>
  </section>
 
  <section id="v-sites" class="view" hidden>
   <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
-   <label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label></div>
+   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
     <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
@@ -94,7 +99,7 @@
   </div>
  </section>
  <section id="v-roll" class="view" hidden>
-  <div class="title"><div><h1>点呼の確認</h1><details class="tip"><summary aria-label="説明"></summary><p>アルコールチェックは、安全運転管理者（または副管理者・補助者）が一件ずつ確認して記録します。「要確認」はアルコール検知・体調不良・点検異常があったもので、指示事項を記録してください。「運転後のチェックが未実施」は、運転前のチェック後、22時までに運転後のチェックがないものです。</p></details></div></div>
+  <div class="title"><div><h1>点呼の確認</h1><details class="tip"><summary aria-label="説明"></summary><p>アルコールチェックは、安全運転管理者（または副管理者・補助者）が一件ずつ確認して記録します。「要確認」はアルコール検知・体調不良・点検異常があったもので、指示事項を記録してください。「運転後のチェックが未実施」は、運転前のチェック後、22時までに運転後のチェックがないものです。</p></details></div><a class="btn ghost" href="check.html" target="_blank" rel="noopener" title="事務所のタブレットで、ドライバーが自分の名前を選んでチェックします。管理者が対面で確認した記録になります。">事務所の端末で開く</a></div>
   <div class="card">
    <div class="ch"><h2>要確認</h2></div>
    <div class="list" id="flagged"></div>
@@ -128,29 +133,33 @@
  </section>
 
  <section id="v-vehicles" class="view" hidden>
-  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div></div>
-  <form id="vform" class="card form">
+  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" data-open="vdlg">車両を追加</button></div></div>
+  <dialog id="vdlg"><form id="vform">
+   <h2>車両を追加</h2>
    <label>車両名<input id="vname" placeholder="12号車" required></label>
    <label>ナンバー<input id="vplate" placeholder="品川 480 あ 12-34"></label>
    <label>車検<input id="vshaken" type="date"></label>
    <label>定期点検<input id="vperiodic" type="date"></label>
-   <button class="btn">追加</button>
+   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
   </form>
+ </dialog>
   <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-settings" class="view" hidden>
   <div class="title"><div><h1>設定</h1></div></div>
-  <div class="title sec"><div><h2>アルコール検知器</h2><details class="tip"><summary aria-label="説明"></summary><p>アルコール検知器は常時有効に保持する義務があります。週1回の点検日とセンサーの交換時期を記録します。</p></details></div></div>
-  <form id="dform" class="card form">
+  <div class="title sec"><div><h2>アルコール検知器</h2><details class="tip"><summary aria-label="説明"></summary><p>アルコール検知器は常時有効に保持する義務があります。週1回の点検日とセンサーの交換時期を記録します。</p></details></div><button class="btn ghost" type="button" data-open="ddlg">検知器を追加</button></div>
+  <dialog id="ddlg"><form id="dform">
+   <h2>アルコール検知器を追加</h2>
    <label>名前<input id="dname" placeholder="事務所 1号機" required></label>
    <label>型式<input id="dmodel" placeholder="ALC-PRO II"></label>
    <label>製造番号<input id="dserial"></label>
    <label>種類<select id="dkind"><option value="office">据え置き型（事務所）</option><option value="portable">携帯型（車載）</option></select></label>
    <label hidden>搭載する車両<select id="dvan"></select></label>
    <label>センサー交換<input id="ddue" type="date"></label>
-   <button class="btn">追加</button>
+   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
   </form>
+ </dialog>
   <div class="scroll"><table id="dtable" class="stack"><thead><tr><th>検知器</th><th>種類</th><th>型式・番号</th><th>最終点検</th><th>センサー交換</th><th class="num">使用回数</th><th></th></tr></thead><tbody></tbody></table></div>
    <div class="title sec"><div><h2>速度超過のルール</h2><details class="tip"><summary aria-label="説明"></summary><p>制限速度を何km/h以上超えた状態が何秒続いたら速度超過とするかを設定します。次の運転から適用されます。</p></details></div></div>
   <form id="sform" class="card form">
@@ -168,6 +177,20 @@
    <label>位置情報の保存<span class="unit-in"><input id="ckeep" type="number" min="30" max="1095" step="1" required><i>日</i></span></label>
    <button class="btn">保存</button>
    <p class="rule" id="crule"></p>
+  </form>
+   <div class="title sec"><div><h2>LINE WORKSに通知</h2><details class="tip"><summary aria-label="説明"></summary><p>「対応が必要」のお知らせ（アルコール検知、点検の未実施、速度超過など）を、LINE WORKSのトークルームにも送ります。LINE WORKSの管理画面で無料の「Incoming Webhook」アプリを追加し、通知を受けたいトークルームにそのボットを招待して、発行されたURLをここに貼り付けてください。トークルームは管理者だけのものにしてください。たくさん続いたときは10分に10件までにして、残りは件数をまとめて最大20分後に送ります（アルコール検知・事故の報告はいつもすぐ送ります）。</p></details></div></div>
+  <form id="lwform" class="card form">
+   <label>Webhook URL<input id="lwurl" type="url" placeholder="https://webhook.worksmobile.com/message/…" autocomplete="off" spellcheck="false"></label>
+   <label class="chk"><input type="checkbox" id="lwnames"> 名前と測定値も送る（管理者だけのトークルームのときだけ）</label>
+   <div class="row"><button class="btn">保存</button><button class="btn ghost" type="button" id="lwtest">テスト送信</button><button class="btn ghost" type="button" id="lwoff">止める</button></div>
+   <p class="rule" id="lwrule"></p>
+  </form>
+   <div class="title sec"><div><h2>事務所の端末</h2><details class="tip"><summary aria-label="説明"></summary><p>事務所のタブレットで「点呼」の「事務所の端末で開く」を選ぶと、ドライバーが自分の名前を選んでチェックできます。立ち会った管理者が自分の名前と暗証番号を入れると、対面で確認した記録になります。端末を終了するときも暗証番号が必要です。iPadでは「設定」→「アクセシビリティ」→「アクセスガイド」をオンにして、チェックの画面を開いたままサイドボタンを3回押すと、ほかの画面に移れなくなります。</p></details></div></div>
+  <form id="pinform" class="card form">
+   <label id="pinoldl" hidden>今の暗証番号<input id="pinold" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password"></label>
+   <label>新しい暗証番号（数字4桁）<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required></label>
+   <button class="btn">保存</button>
+   <p class="rule" id="pinrule"></p>
   </form>
    <div class="title sec"><div><h2>休日</h2><details class="tip"><summary aria-label="説明"></summary><p>祝日・年末年始・会社の休みの日は、点検がなくても「未実施」になりません。休みの日に運転すると「休日出勤」と表示されます。</p></details></div><button class="btn ghost" id="hjp">祝日・年末年始を入れる</button></div>
   <form id="hform" class="card form">
@@ -191,6 +214,10 @@
     <div class="ch"><h2>故障の多い現場</h2><span class="mut">30日間・修理2回以上</span></div>
     <div class="list" id="repeat"></div>
    </div>
+   <div class="card" id="ratebox" hidden>
+    <div class="ch"><h2>お客様の評価</h2><span class="mut">30日間・お客様が到着予定のページで回答</span></div>
+    <div id="rates"></div>
+   </div>
    <div class="card chart">
     <div class="ch"><h2>日別の走行距離</h2><span class="mut">全車両の合計</span></div>
     <div id="kmchart"></div>
@@ -201,7 +228,7 @@
     <div class="ch"><h2>ルートの提案</h2><span class="mut">同じ訪問先を、道路上で一番短い順番に並べ替えた場合</span></div>
     <div class="sugg" id="sugg"></div>
    </div>
-   <div class="card mapwrap small"><div id="pmap" role="img" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
+   <div class="card mapwrap small"><div id="pmap" role="region" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
   </div>
   </div>
   <div class="ins" id="spotsbox">
@@ -209,46 +236,52 @@
     <div class="ch"><h2>長時間停車した場所</h2><span class="mut">過去30日間の合計</span></div>
     <div class="list" id="spots"></div>
    </div>
-   <div class="card mapwrap small"><div id="smap" role="img" aria-label="停車場所"></div></div>
+   <div class="card mapwrap small"><div id="smap" role="region" aria-label="停車場所"></div></div>
   </div>
-  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">1時間あたり</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
 
  <section id="v-records" class="view" hidden>
-  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
+  <div class="title"><div><h1>酒気帯び確認記録簿</h1><details class="tip"><summary aria-label="説明"></summary><p>記録は1年間保存され、後から書き換えや削除はできません。誤りは「訂正」として追記されます。</p></details></div><div class="row"><button class="btn ghost" id="csv">CSVをダウンロード</button><button class="btn ghost" id="csvweek" title="月曜〜日曜の1週間分を、社内の控えとして保存します">先週分</button><button class="btn ghost" id="csvyear" title="保存が義務づけられている1年分（13か月）をまとめて1つのCSVにします">1年分（13か月）をまとめて</button><a class="btn" id="print" href="book.html" target="_blank" rel="noopener">印刷・PDF</a></div></div>
   <div class="toolbar">
    <label>月<select id="month"></select></label>
    <label>並べ方<select id="rgroup"><option value="day">日ごと</option><option value="person">運転者ごと</option></select></label>
    <span id="copied" class="mut"></span>
   </div>
+  <p id="lastexp" class="mut lastexp"></p>
   <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>事故・ヒヤリハット</h2><details class="tip"><summary aria-label="説明"></summary><p>ドライバーがアプリから報告した内容です。確認して対応を記録してください。</p></details></div></div>
   <div class="list" id="ilist"></div>
  </section>
 
  <section id="v-team" class="view" hidden>
-  <div class="title"><div><h1>メンバー</h1><details class="tip"><summary aria-label="説明"></summary><p>新しいドライバーには、個人用の招待コード（1回のみ有効・有効期限7日）を渡してください。</p></details></div></div>
-  <form id="iform" class="card form">
+  <div class="title"><div><h1>メンバー</h1><details class="tip"><summary aria-label="説明"></summary><p>新しいドライバーには、個人用の招待コード（1回のみ有効・有効期限7日）を渡してください。</p></details></div><button class="btn" type="button" data-open="idlg">メンバーを招待</button></div>
+  <dialog id="idlg"><form id="iform">
+   <h2>メンバーを招待</h2>
+   <p class="mut">本人だけが使える招待コードを作ります。1回のみ有効、有効期限は7日です。</p>
    <label>氏名<input id="iname" placeholder="山田 太郎" required minlength="2"></label>
-   <button class="btn">招待コードを作る</button>
    <p class="code" id="icode" hidden></p>
+   <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn">招待コードを作る</button></div>
   </form>
+ </dialog>
   <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
   <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
-  <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div></div>
-  <form id="mform" class="card form">
+  <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div><button class="btn ghost" type="button" data-open="mdlg">選任を登録</button></div>
+  <dialog id="mdlg"><form id="mform">
+   <h2>安全運転管理者を登録</h2>
    <label>名前<select id="suser" required></select></label>
    <label>役職<select id="srole"><option value="manager">安全運転管理者</option><option value="deputy">副安全運転管理者</option></select></label>
    <label>選任日<input id="sfrom" type="date" required></label>
    <label>届出日<input id="snote" type="date"></label>
-   <button class="btn">登録</button>
+   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">登録</button></div>
   </form>
+ </dialog>
   <div class="scroll"><table id="mgrtable" class="stack"><thead><tr><th>名前</th><th>役職</th><th>選任日</th><th>届出日</th><th></th></tr></thead><tbody></tbody></table></div>
  </section>
 </main>
 
 <dialog id="licdlg">
- <form method="dialog" id="lform">
+ <form method="dialog" id="licform">
   <h2 id="ltitle">運転免許</h2>
   <p class="mut">番号は下4桁だけを保存します。免許証の原本を目で確認した日を入れてください。</p>
   <label>免許証番号（下4桁）<input id="lnum" inputmode="numeric" maxlength="12" placeholder="1234"></label>
@@ -304,18 +337,37 @@
  </form>
 </dialog>
 
+<dialog id="imdlg"><form id="imform" class="imform">
+ <h2 id="imtitle">CSVから取り込む</h2>
+ <p class="mut" id="imhelp"></p>
+ <p><button class="link" type="button" id="imtpl">見本のCSVをダウンロード</button></p>
+ <label>ファイル<input id="imfile" type="file" accept=".csv,text/csv" required></label>
+ <div id="imprev"></div>
+ <p class="rule" id="immsg"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn" id="imgo" disabled>取り込む</button></div>
+</form></dialog>
+<dialog id="pwdlg"><form id="pwform">
+ <h2>新しいパスワード</h2>
+ <p class="mut">メールのリンクから開きました。新しいパスワードを決めてください。</p>
+ <label>新しいパスワード（8文字以上）<input type="password" id="pwnew" minlength="8" required autocomplete="new-password"></label>
+ <p id="pwerr" class="err"></p>
+ <div class="row end"><button class="btn">保存してログイン</button></div>
+</form></dialog>
 <dialog id="login">
  <form id="lform">
   <h2>Kaidō Fleet</h2>
+  <p class="mut">急な修理の依頼も、いちばん近くの空いている車へすぐ手配。訪問の記録もアルコールチェックも、スマホひとつで残ります。</p>
   <label>メール<input type="email" id="lemail" required autocomplete="username"></label>
   <label>パスワード<input type="password" id="lpass" required autocomplete="current-password"></label>
   <label class="chk"><input type="checkbox" id="lnew"> 新しく会社を登録</label>
   <div id="lnewf" hidden>
+   <p class="mut">ドライバーの方は登録不要です。iPhoneの「Kaidō Fleet」アプリで、管理者から届いた招待コードを入れてください。</p>
    <label>会社名<input id="lco"></label>
    <label>お名前<input id="lname"></label>
   </div>
   <p id="lerr" class="err"></p>
   <button class="btn">ログイン</button>
+  <p><button class="link" type="button" id="lforgot">パスワードを忘れた方</button></p>
   <p class="legalnote"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a></p>
   <div class="trial"><p>アカウントがなくても、サンプル会社のデータですべての画面をお試しいただけます。</p><button type="button" class="btn ghost" id="ldemo">体験する</button></div>
  </form>
@@ -324,8 +376,8 @@
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=30"></script>
+<script src="demo/demo-mode.js?v=31"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=32"></script>
+<script src="app.js?v=60"></script>
 </body>
 </html>

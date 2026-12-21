@@ -14,20 +14,50 @@ const TZ = "Asia/Tokyo", JST = 9 * 36e5;
 const jstHour = (d = new Date()) => ((d.getTime() + JST) / 36e5) % 24;
 const addDays = (s, n) => localDay(new Date(Date.parse(s + "T12:00:00+09:00") + n * 864e5));
 const hm = iso => iso ? new Date(iso).toLocaleTimeString("ja-JP", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }) : "—";
+// MapLibre's own button and screen-reader labels, in Japanese
+const MAP_JA = { "Map.Title": "地図", "NavigationControl.ZoomIn": "拡大", "NavigationControl.ZoomOut": "縮小", "NavigationControl.ResetBearing": "北を上にする",
+  "AttributionControl.ToggleAttribution": "地図の出典", "AttributionControl.MapFeedback": "地図の誤りを報告", "Popup.Close": "閉じる", "Marker.Title": "地図上の印",
+  "CooperativeGesturesHandler.MobileHelpText": "2本指で地図を動かします", "CooperativeGesturesHandler.MacHelpText": "⌘を押しながらスクロールで拡大・縮小", "CooperativeGesturesHandler.WindowsHelpText": "Ctrlを押しながらスクロールで拡大・縮小" };
 const localDay = (d = new Date()) => new Date(d.getTime() + JST).toISOString().slice(0, 10);
 let day = localDay(), depot = D.depot, comp = [];
 let WIN = 30; // 確認までの目安（分）: the company setting from check_rule()
 const isToday = () => day === localDay();
 const vanNo = n => parseInt(String(n).replace(/\D/g, ""), 10) || 1e9;
 const byVan = (a, b) => vanNo(a.name ?? a.vehicle) - vanNo(b.name ?? b.vehicle);
+// Every CSV the dashboard writes goes through this: text that Excel would run as a formula
+// (= + - @ tab CR at the start) gets a leading ' ; plain numbers stay numbers.
+const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const daysTo = s => Math.round((new Date(s + "T00:00:00+09:00") - new Date(localDay() + "T00:00:00+09:00")) / 864e5);
 
 // ---------- data ----------
+// The API returns at most its "Max rows" per call (1000 by default), and a 50-van month is ~2,200 checks.
+// So the 記録簿 is read in pages until the server's own count is reached; a shortfall is reported, never hidden.
+// A check that arrives mid-read (an offline phone catching up) can shift the pages, so rows are kept once by id
+// and the month is read again once if it still comes up short.
+async function readBook(sb, month) {
+  if (window.KF_DEMO_CLIENT) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return Object.assign(data || [], { total: (data || []).length }); }
+  const once = async () => {
+    const seen = new Map(); let total = null;
+    for (let from = 0; from < 100000; ) {
+      const { data, error, count } = await sb.rpc("record_book", { p_month: month + "-01" }, from === 0 ? { count: "exact" } : undefined).order("checked_at").order("id").range(from, from + 999);
+      if (error) throw error;
+      if (from === 0) total = count ?? null;
+      for (const r of data || []) seen.set(r.id, r);
+      from += (data || []).length;
+      if (!data || !data.length || (total !== null && from >= total)) break;
+    }
+    const all = [...seen.values()].sort((a, b) => a.checked_at < b.checked_at ? -1 : a.checked_at > b.checked_at ? 1 : a.id < b.id ? -1 : 1);
+    return Object.assign(all, { total: total ?? all.length });
+  };
+  const r = await once();
+  return r.length < r.total ? once() : r;
+}
 const api0 = {
   async me() {
     if (!live) return { name: D.me, office: D.office, invite: D.invite };
     const { data: { user } } = await sb.auth.getUser();
-    const { data: m } = await sb.from("members").select("display_name, role, company_id, offices(name)").eq("user_id", user.id).single();
+    const { data: m } = await sb.from("members").select("display_name, role, company_id, offices(name)").eq("user_id", user.id).maybeSingle();
+    if (!m) return null;   // signed in, but not in any company yet (see start)
     const { data: c } = await sb.from("companies").select("invite_code").single();
     return { name: m.display_name, office: m.offices?.name || "", invite: c?.invite_code, role: m.role };
   },
@@ -46,15 +76,11 @@ const api0 = {
   async spots(from, to) { const { data } = await sb.rpc("park_spots", { p_from: from, p_to: to }); return data || []; },
   async plans(from, to) { const { data } = await sb.rpc("route_plans_list", { p_from: from, p_to: to }); return data || []; },
   async plan(v, d) { const { data } = await sb.rpc("route_plan_detail", { p_vehicle: v, p_day: d }); return data; },
-  async records(from, to) {
-    if (!live) return D.checks.filter(c => { const d = localDay(new Date(c.checked_at)); return d >= from && d <= to; });
-    const { data } = await sb.rpc("check_records", { p_from: from, p_to: to }); return data || [];
-  },
   async compliance() { const { data } = await sb.rpc("compliance_due"); return data || []; },
   async pending(from, to) { const { data, error } = await sb.rpc("pending_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method }); if (error) throw error; return data; },
   async missing(from, to) { await sb.rpc("raise_missing_post_alerts"); const { data } = await sb.rpc("missing_post_checks", { p_from: from, p_to: to }); return data || []; },
-  async book(month) { const { data, error } = await sb.rpc("record_book", { p_month: month + "-01" }); if (error) throw error; return data || []; },
+  async book(month) { return readBook(sb, month); },
   async correct(id, field, value, reason) { const { error } = await sb.rpc("correct_check", { p_check: id, p_field: field, p_value: value, p_reason: reason }); if (error) throw error; },
   async detectors() { const { data } = await sb.from("detectors").select("*").is("retired_on", null); return (data || []).sort((a, b) => (a.kind === "office" ? 0 : 1) - (b.kind === "office" ? 0 : 1) || vanNo(a.name) - vanNo(b.name) || a.name.localeCompare(b.name, "ja")); },
   async detectorUses(id) { const { data } = await sb.rpc("detector_uses", { p_detector: id }); return data || 0; },
@@ -125,7 +151,7 @@ function makeLibreMap() {
       container: "map", center: depot, zoom: 13.4, attributionControl: { compact: true },
       style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {},
         layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-      localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif"
+      localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif", locale: MAP_JA
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), "bottom-left");
@@ -239,13 +265,22 @@ $("play").addEventListener("click", () => {
 function chips() {
   const all = `<button class="chip${sel ? "" : " on"}" data-v="">全車 ${board.length}</button>`;
   if (!board.length) { $("chips").innerHTML = ""; return; }
+  // One toolbar, one tab stop: arrow keys move between vans (roving tabindex), Enter/Space picks.
   $("chips").innerHTML = all + board.map(b => `<button class="chip${sel === b.vehicle_id ? " on" : ""}${b.locked_reason ? " lock" : ""}" data-v="${esc(b.vehicle_id)}"><i style="background:${esc(b.ink)}"></i>${esc(b.vehicle)}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach(c => { c.tabIndex = c.classList.contains("on") ? 0 : -1; c.setAttribute("aria-pressed", c.classList.contains("on")); });
 }
+$("chips").setAttribute("role", "toolbar"); $("chips").setAttribute("aria-label", "表示する車両");
+$("chips").addEventListener("keydown", e => {
+  const list = [...$("chips").querySelectorAll(".chip")], i = list.indexOf(document.activeElement); if (i < 0) return;
+  const j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key]; if (j === undefined) return;
+  e.preventDefault(); const t = list[(j + list.length) % list.length]; list.forEach(c => c.tabIndex = c === t ? 0 : -1); t.focus(); t.scrollIntoView({ block: "nearest", inline: "nearest" });
+});
 $("chips").addEventListener("click", e => {
   const c = e.target.closest(".chip"); if (!c) return;
   sel = c.dataset.v || null; stop(); $("scrub").value = 1000; cut = Infinity;
   $("replay").hidden = !sel; if (sel) setCut(1000);
   chips(); renderToday(); drawMap(); fit();
+  if (e.detail === 0) $("chips").querySelector(".chip.on")?.focus();   // keyboard pick: focus stays in the toolbar
 });
 let alerts = [], vans = [], todayJobs = [];
 // Alerts lead with the person, then the van: the manager calls a person, and the same person
@@ -261,6 +296,8 @@ function dueList() {
   const kinds = [["shaken_due", "車検", "Shaken"], ["periodic_inspection_due", "定期点検", "12-month"], ["insurance_due", "保険", "Insurance"]];
   return vans.flatMap(v => kinds.filter(k => v[k[0]] && daysTo(v[k[0]]) <= 30).map(k => ({ v, label: k[1], en: k[2], date: v[k[0]], n: daysTo(v[k[0]]) })))
     .concat(comp.filter(c => !c.due || daysTo(c.due) <= 30).map(c => ({ v: { name: c.name, ink: "var(--muted)" }, label: c.note, date: c.due, n: c.due ? daysTo(c.due) : 0, href: c.kind === "届出" || c.kind === "免許" ? "#team" : c.kind === "検知器" ? "#settings" : "#vehicles" })))
+    // 記録簿の控え: last week (Mon-Sun) not saved yet. A company habit, shown until someone saves it.
+    .concat(vans.length && exp?.v && !exp.v.last_week_done ? [{ v: { name: "記録簿の控え", ink: "var(--muted)" }, label: exp.v.last_week_saved ? "先週分に後から届いた記録・訂正があります" : `先週分（${md(exp.v.last_week_from)}〜${md(exp.v.last_week_to)}）を保存`, date: addDays(exp.v.last_week_to, 7), n: daysTo(addDays(exp.v.last_week_to, 7)), href: "#records" }] : [])
     .sort((a, b) => a.n - b.n);
 }
 const pos = iso => Math.max(0, Math.min(100, (jstHour(new Date(iso)) - 6) / 16 * 100));
@@ -300,7 +337,7 @@ function renderToday() {
     + (jRisk.length ? `<div><div><b>遅れそうな訪問 ${jRisk.length}件</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
   $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
     : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
-  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : "車両"}で開く">›</a></div>`).join("")
+  $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : d.href === "#records" ? "記録簿" : "車両"}で開く">›</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
   const mg = (v, at) => at ? `<span class="${v > 0 ? "wa" : ""}">${Number(v).toFixed(2)}</span>` : "";
@@ -311,7 +348,7 @@ function renderToday() {
     <td class="num" data-l="運転前">${b.pre_at && !b.inspection_ok ? `<span class="pill" title="日常点検で要確認">点検</span> ` : ""}${b.pre_at ? mg(b.pre_alcohol, b.pre_at) : b.rest ? `<span class="pill n">${esc(b.holiday || "休み")}</span>` : `<span class="pill">未実施</span>`}${b.holiday_work ? ` <span class="pill hol">休日出勤</span>` : ""}</td>
     <td class="num" data-l="運転後">${b.post_at ? mg(b.post_alcohol, b.post_at) : `<span class="mut">—</span>`}</td>
     <td class="st">${strip(b)}</td>
-    <td class="num" data-l="走行">${(b.distance_m_today / 1000).toFixed(1)}<small> km</small></td>
+    <td class="num" data-l="走行">${b.rest && !b.distance_m_today ? `<span class="mut">—</span>` : `${(b.distance_m_today / 1000).toFixed(1)}<small> km</small>`}</td>
     <td data-l="日報" title="${esc(b.note || "")}">${rep(b)}</td></tr>`).join("")
     : `<tr><td colspan="7"><p class="empty">車両がまだありません。<br><a class="btn" href="#vehicles">車両を追加</a></p></td></tr>`;
 }
@@ -353,9 +390,39 @@ $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListen
 async function loadToday() {
   [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
   rollBadge();
-  chips(); renderToday(); drawMap();
+  chips(); renderToday(); drawMap(); setupCard().catch(() => {});
+  if (!exp && vans.length) getExp().then(renderToday, () => {});   // the weekly-copy reminder, read at most every 10 min
   $("fresh").textContent = isToday() ? `${hm(new Date().toISOString())} 更新` : "";
   $("dnext").disabled = isToday(); $("dtoday").hidden = isToday();
+}
+
+// はじめの準備: a brand-new company sees the five things to set up, in order, each one a link to where it is
+// done. Steps tick off from real data; the card goes away when all are done (or on 「あとで」 for this browser).
+async function setupCard() {
+  const box = $("setup");
+  const later = +localStorage.getItem("kf.setupLater") || 0;   // 「あとで」 = 7 days
+  if (setupCard.done || (demo && !/[?&]setup/.test(location.search)) || !live || Date.now() - later < 7 * 864e5) { box.hidden = true; return; }
+  // Only on opening 今日, not on the 1-minute refresh: the check costs a few calls.
+  if (setupCard.at && Date.now() - setupCard.at < 10 * 6e4) return;
+  setupCard.at = Date.now();
+  const F = Symbol("failed"), get = p => p.catch(() => F);
+  const [team, dets, mgrs, sites, pin] = await Promise.all([get(api.team()), get(api.detectors()), get(api.managers()), get(api.sites()), get(api.pinState())]);
+  if ([team, dets, mgrs].includes(F)) { box.hidden = true; return; }   // never show steps as undone because a call failed
+  const office = (dets || []).some(d => !d.retired_on && d.kind === "office");
+  // [done, title, link, note, optional]
+  const steps = [
+    [vans.length > 0, "車両を登録する", "#vehicles", "1台ずつ追加するか、CSVでまとめて取り込めます。"],
+    [(mgrs || []).some(m => !m.ended_on), "安全運転管理者を登録する", "#team", "選任したら15日以内に、警察署を通じて公安委員会へ届け出ます（選任届・e-Govでも可）。"],
+    [(dets || []).some(d => !d.retired_on), "アルコール検知器を登録する", "#settings", "事務所の据置型と、携帯型を登録します。"],
+    [(team || []).some(m => m.role === "driver"), "ドライバーを招待する", "#team", "招待コードをドライバーに渡すと、iPhoneのアプリで始められます。"],
+    ...(office ? [[pin !== F && pin.state !== "none", "事務所の端末の暗証番号を決める", "#settings", "タブレットでチェックするとき、立ち会った管理者が入れます。", true]] : []),
+    [sites !== F && (sites || []).length > 0, "顧客と機器を取り込む", "#sites", "作業の手配を使う場合。いまの顧客一覧をCSVで取り込めます。", true]];
+  const need = steps.filter(s => !s[4]), left = need.filter(s => !s[0]).length;
+  box.hidden = !left;
+  if (!left) { setupCard.done = true; return; }
+  box.innerHTML = `<div class="ch"><h2>はじめの準備</h2><span class="row"><span class="mut">${need.length - left} / ${need.length} 完了</span><button class="btn ghost sm" id="setuplater" title="7日間かくします">あとで</button></span></div>
+    <ol>${steps.map(([ok, t, href, sub, opt]) => `<li class="${ok ? "ok" : ""}"><i></i>${ok ? `<span>${t}</span>` : `<a href="${href}">${t}</a>`}<small>${ok ? "完了" : (opt ? "任意・" : "") + sub}</small></li>`).join("")}</ol>`;
+  $("setuplater").onclick = () => { localStorage.setItem("kf.setupLater", String(Date.now())); box.hidden = true; };
 }
 
 // ---------- other views ----------
@@ -382,7 +449,7 @@ async function loadVehicles() {
   const vs = await api.vehicles();
   $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
   const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
-  $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : `<span class="ok">運行可</span>`}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両が登録されていません。上のフォームから追加してください。</p></td></tr>`);
+  $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両が登録されていません。「車両を追加」から登録してください。</p></td></tr>`);
 }
 let recs = [];
 const KIND = { pre: "運転前", post: "運転後" }, METH = { in_person: "対面", remote_video: "ビデオ通話", remote_phone: "電話" };
@@ -391,7 +458,8 @@ const when = iso => new Date(iso).toLocaleString("ja-JP", { timeZone: TZ, month:
 async function loadRecords() {
   const m = $("month").value; $("print").href = `book.html?m=${m}${demo ? "&demo" : ""}`;
   recs = await api.book(m); loadIncidents();
-  renderRecords();
+  if (recs.total > recs.length) alertErr(new Error(`記録簿を${recs.total}件中${recs.length}件しか読み込めませんでした。ページを読み込み直してください`));
+  renderRecords(); showLastExport();
 }
 const dayOf = iso => new Date(iso).toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" });
 function renderRecords() {
@@ -401,19 +469,75 @@ function renderRecords() {
   $("rtable").tBodies[0].innerHTML = rows.map(({ r, i }) => { const k = key(r), head = k !== last ? (last = k, (() => { const g = recs.filter(x => key(x) === k); return `<tr class="grp"><th colspan="10">${esc(k)}<small>${g.length}件・${g.some(x => !x.confirmed_at) ? `未確認 ${g.filter(x => !x.confirmed_at).length}件` : "すべて確認済み"}</small></th></tr>`; })()) : ""; return head + `<tr><td>${by === "day" ? hm(r.checked_at) : esc(when(r.checked_at))}</td><td>${KIND[r.kind]}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)}</td><td>${METH[r.method] || esc(r.method)}</td><td>${esc(r.detector || "—")}</td><td class="num ${r.alcohol_mg_per_l > 0 ? "wa" : ""}">${Number(r.alcohol_mg_per_l).toFixed(2)}</td>
     <td>${r.confirmed_at ? `${esc(r.confirmed_name || "")}<small> ${esc(r.confirmed_role || "")}・${METH[r.confirm_method] || ""}</small>${r.late_confirm ? `<span class="pill">事後確認</span>` : ""}` : `<span class="pill">未確認</span>`}</td>
     <td>${esc(r.instruction || "")}${(r.corrections || []).map(c => `<span class="fix">訂正 ${esc(FIELD[c.field] || c.field)}: ${esc(c.new)}（${esc(c.reason)}・${esc(c.by)}）</span>`).join("")}</td>
-    <td class="rowmenu"><details><summary aria-label="操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`; }).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
+    <td class="rowmenu"><details><summary aria-label="${esc(when(r.checked_at))} ${esc(r.driver)}の記録の操作">…</summary><button data-x="${i}">訂正する</button></details></td></tr>`; }).join("") || `<tr><td colspan="10" class="empty">この月の記録はありません。</td></tr>`;
 }
 $("rgroup").addEventListener("change", renderRecords);
 $("month").addEventListener("change", loadRecords);
-$("csv").addEventListener("click", async () => {
+// A signed-in person with nothing to manage here: say why, offer to sign out. Never a half-loaded dashboard.
+function noCompany(msg, canCreate) {
+  $("login").open && $("login").close();
+  document.querySelector("main").innerHTML = `<section class="view"><div class="card" style="max-width:560px;margin:48px auto;padding:24px"><h2>Kaidō Fleet</h2><p>${esc(msg)}</p>
+    ${canCreate ? `<form id="ncform" class="form"><label>会社名<input id="ncco" maxlength="100" required></label><label>お名前<input id="ncname" maxlength="100" required></label><p class="err" id="ncerr"></p><button class="btn">会社を登録する</button></form>` : ""}
+    <p><button class="btn ghost" id="nocout">ログアウト</button></p></div></section>`;
+  $("nocout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  if (canCreate) $("ncform").onsubmit = async e => { e.preventDefault();
+    const { error } = await sb.rpc("create_company", { company_name: $("ncco").value.trim(), admin_name: $("ncname").value.trim() });
+    if (error) { $("ncerr").textContent = error.message; return; } location.reload(); };
+}
+// One CSV for any list of records: the month on screen, or the whole year kept by law (下の「1年分」).
+function saveRecordsCsv(list, name) {
   const head = ["日時", "種別", "運転者", "車両", "ナンバー", "確認方法", "検知器", "アルコール(mg/L)", "体調", "日常点検", "確認者", "確認者の役職", "確認の方法", "確認日時", "確認までの分", "事後確認", "指示事項", "訂正"];
-  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csv = [head.map(q).join(",")].concat(recs.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
+  const q = csvCell;
+  const csv = [head.map(q).join(",")].concat(list.map(r => [new Date(r.checked_at).toLocaleString("ja-JP", { timeZone: TZ }), KIND[r.kind], r.driver, r.vehicle, r.plate, METH[r.method], r.detector, Number(r.alcohol_mg_per_l).toFixed(2), r.feeling_ok ? "良" : "不良", r.inspection_ok ? "良" : "要確認", r.confirmed_name, r.confirmed_role, METH[r.confirm_method] || "", r.confirmed_at ? new Date(r.confirmed_at).toLocaleString("ja-JP", { timeZone: TZ }) : "", r.confirm_delay_min ?? "", r.late_confirm ? "事後確認" : "", r.instruction, (r.corrections || []).map(c => `${FIELD[c.field] || c.field}: ${c.new}（${c.reason}・${c.by}）`).join(" / ")].map(q).join(","))).join("\n");
   // A real file with a UTF-8 BOM and CRLF line ends, so Excel on Windows opens the Japanese text correctly.
   const url = URL.createObjectURL(new Blob(["\uFEFF" + csv.replace(/\r?\n/g, "\r\n")], { type: "text/csv;charset=utf-8" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `alcohol-check-records_${$("month").value}.csv` });
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
-  $("copied").textContent = `${recs.length}件を保存しました`;
+}
+$("csv").addEventListener("click", () => { const m = $("month").value; saveRecordsCsv(recs, `alcohol-check-records_${m}.csv`);
+  if (recs.total <= recs.length) logSaved(m + "-01", addDays(addDays(`${m}-28`, 4).slice(0, 7) + "-01", -1), recs.length); $("copied").textContent = recs.total > recs.length ? `${recs.length}件を保存しました。サーバーには${recs.total}件あります。読み込み直してください` : `${recs.length}件を保存しました（サーバーの件数 ${recs.total ?? recs.length}件と一致）`; });
+// 1年分: the records the law says to keep for a year, in one file, oldest first. A copy the company holds
+// itself, whatever happens to this service.
+$("csvyear").addEventListener("click", async () => {
+  const b = $("csvyear"); b.disabled = true;
+  try {
+    const months = [...$("month").options].map(o => o.value).reverse(), all = []; let total = 0;
+    for (const [i, m] of months.entries()) { $("copied").textContent = `読み込んでいます… ${i + 1} / ${months.length}か月`; const r = await api.book(m); all.push(...r); total += r.total ?? r.length; }
+    all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
+    saveRecordsCsv(all, `alcohol-check-records_${months[0]}_${months[months.length - 1]}.csv`);
+    $("copied").textContent = total > all.length ? `${all.length}件を保存しました。サーバーには${total}件あります。もう一度お試しください` : `${months.length}か月分・${all.length}件を保存しました（サーバーの件数と一致）`;
+    if (total <= all.length) await logSaved(months[0] + "-01", localDay(), all.length);
+  } catch (err) { alertErr(err); } finally { b.disabled = false; }
+});
+// 先週分: Monday to Sunday before this week (Japan time), as the company's own weekly copy.
+function lastWeek() { const t = localDay(), dow = (new Date(t + "T00:00:00Z").getUTCDay() + 6) % 7, mon = addDays(t, -dow); return [addDays(mon, -7), addDays(mon, -1)]; }
+let expCache = null;
+function demoExp() { const [f, t] = lastWeek(); return expCache ||= { covered_to: addDays(f, -1), last_week_from: f, last_week_to: t, last_week_saved: false, last_week_done: false, recent: [{ period_from: addDays(f, -7), period_to: addDays(f, -1), rows: 118, server_rows: 118, by_name: "佐藤 一郎", created_at: addDays(f, 0) + "T00:30:00Z" }] }; }
+const jstDate = iso => localDay(new Date(iso));
+async function logSaved(f, t, n) {
+  try { await api.logExport(f, t, n); } catch { $("copied").textContent += "（保存の記録は残せませんでした）"; }
+  exp = null; showLastExport();
+}
+let exp = null;   // last_export(), read at most every 10 minutes
+async function getExp() { if (exp && Date.now() - exp.at < 10 * 6e4) return exp.v; const v = await api.lastExport(); exp = { v, at: Date.now() }; return v; }
+async function showLastExport() {
+  try {
+    const v = await getExp(), r = v?.recent?.[0];
+    const srv = r && r.server_rows != null && r.server_rows !== r.rows ? `（サーバー ${r.server_rows}件）` : "";
+    $("lastexp").innerHTML = r ? `最後の控え：${md(r.period_from)}〜${md(r.period_to)}（${r.rows}件${srv}）を ${esc(r.by_name || "")} が ${esc(when(r.created_at))} に保存${v.last_week_done ? "" : v.last_week_saved ? `・<b>先週分に後から届いた記録・訂正があります。保存し直してください</b>` : `・<b>先週分はまだです</b>`}` : "まだ控えを保存していません。週に1回、先週分を保存しておくと安心です。";
+  } catch { $("lastexp").textContent = ""; }
+}
+$("csvweek").addEventListener("click", async () => {
+  const b = $("csvweek"); b.disabled = true;
+  try {
+    const [f, t] = lastWeek(), months = [...new Set([f.slice(0, 7), t.slice(0, 7)])], all = []; let short = false;
+    for (const m of months) { const r = await api.book(m); short ||= (r.total ?? r.length) > r.length; all.push(...r.filter(x => { const d = jstDate(x.checked_at); return d >= f && d <= t; })); }
+    all.sort((x, y) => x.checked_at < y.checked_at ? -1 : 1);
+    saveRecordsCsv(all, `alcohol-check-records_week_${f}.csv`);
+    if (short) { $("copied").textContent = `${all.length}件を保存しましたが、読み込めなかった記録があります。もう一度お試しください`; return; }
+    $("copied").textContent = `${md(f)}〜${md(t)}の${all.length}件を保存しました`;
+    await logSaved(f, t, all.length);
+  } catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
 let fixing = null;
 $("rtable").addEventListener("click", e => {
@@ -508,7 +632,7 @@ $("dtable").addEventListener("click", async e => { const b = e.target.closest("b
 $("dform").addEventListener("submit", async e => {
   e.preventDefault();
   const port = $("dkind").value === "portable";
-  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay(), kind: port ? "portable" : "office", vehicle_id: port ? $("dvan").value || null : null }); e.target.reset(); $("dvan").parentElement.hidden = true; jdates(); loadDetectors(); }
+  try { await api.addDetector({ name: $("dname").value.trim(), model: $("dmodel").value.trim() || null, serial: $("dserial").value.trim() || null, sensor_due: $("ddue").value || null, checked_on: localDay(), kind: port ? "portable" : "office", vehicle_id: port ? $("dvan").value || null : null }); e.target.reset(); $("dvan").parentElement.hidden = true; jdates(); e.target.closest("dialog").close(); loadDetectors(); }
   catch (err) { alertErr(err); }
 });
 async function loadManagers(team) {
@@ -520,7 +644,7 @@ async function loadManagers(team) {
 $("mgrtable").addEventListener("click", async e => { const b = e.target.closest("button[data-s]"); if (!b) return; if (!confirm("本日付で解任し、一覧から外しますか？")) return; try { await api.endManager(b.dataset.s); loadTeam(); } catch (err) { alertErr(err); } });
 $("mform").addEventListener("submit", async e => {
   e.preventDefault(); const sel = $("suser").selectedOptions[0];
-  try { await api.addManager({ user_id: sel.value, name: sel.textContent, role: $("srole").value, appointed_on: $("sfrom").value, notified_on: $("snote").value || null }); e.target.reset(); loadTeam(); }
+  try { await api.addManager({ user_id: sel.value, name: sel.textContent, role: $("srole").value, appointed_on: $("sfrom").value, notified_on: $("snote").value || null }); e.target.reset(); e.target.closest("dialog").close(); loadTeam(); }
   catch (err) { alertErr(err); }
 });
 async function loadTeam() {
@@ -535,7 +659,7 @@ async function loadTeam() {
   const myId = live ? (await sb.auth.getUser()).data.user?.id : null;
   const loc = { when_in_use: "位置情報「使用中のみ」", denied: "位置情報オフ", off: "位置情報オフ" };
   $("ttable").tBodies[0].innerHTML = t.map(m => `<tr class="${m.active === false ? "off" : ""}"><td>${esc(m.display_name)}</td><td>${role[m.role] || esc(m.role)}</td>
-    <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : `<span class="mut">有効</span>`}</td>
+    <td>${m.active === false ? `<span class="mut">無効（${m.left_on ? md(m.left_on) : ""}）</span>` : loc[m.location_status] ? `<span class="pill">${loc[m.location_status]}</span>` : ""}</td>
     <td>${m.role !== "driver" ? `<span class="mut">—</span>` : m.location_consent_at ? `${md(m.location_consent_at.slice(0, 10))} 同意` : `<span class="pill">未同意</span>`}</td>
     <td>${licCell(m)}${L.has(m.user_id) && m.active !== false ? ` <button class="link" data-lic="${esc(m.user_id)}">編集</button>` : ""}</td>
     <td class="rowmenu">${(() => { const items = (m.active !== false && m.role === "driver" ? `<button data-u="${esc(m.user_id)}" data-r="manager">管理者にする</button>` : "") + (m.active !== false && m.role === "manager" && m.user_id !== myId ? `<button data-u="${esc(m.user_id)}" data-r="driver">ドライバーにする</button>` : "") + (m.role !== "admin" && m.user_id !== myId ? `<button class="${m.active === false ? "" : "danger"}" data-act="${esc(m.user_id)}" data-on="${m.active === false ? 1 : 0}">${m.active === false ? "有効に戻す" : "無効にする（退職）"}</button>` : ""); return items ? `<details><summary aria-label="${esc(m.display_name)}の操作">…</summary><div class="menu">${items}</div></details>` : ""; })()}</td></tr>`).join("");
@@ -554,13 +678,13 @@ async function openLicence(uid) {
   $("licdlg").showModal();
 }
 $("lcancel").addEventListener("click", () => $("licdlg").close());
-$("lform").addEventListener("submit", async e => { e.preventDefault();
+$("licform").addEventListener("submit", async e => { e.preventDefault();
   const num = $("lnum").value.replace(/\D/g, "");
   try { await api.setLicence(licUser, { number: num || null, cls: $("lclass").value, expires: $("lexp").value, checked: $("lchk").value }); $("licdlg").close(); loadTeam(); } catch (err) { alertErr(err); } });
 $("vform").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { name: $("vname").value.trim(), plate: $("vplate").value.trim() || null, shaken_due: $("vshaken").value || null, periodic_inspection_due: $("vperiodic").value || null };
-  try { await api.addVehicle(v); e.target.reset(); loadVehicles(); } catch (err) { alertErr(err); }
+  try { await api.addVehicle(v); e.target.reset(); e.target.closest("dialog").close(); loadVehicles(); } catch (err) { alertErr(err); }
 });
 // ---------- invites, 氏名, holidays, incidents ----------
 $("iform").addEventListener("submit", async e => { e.preventDefault();
@@ -640,7 +764,7 @@ function miniMap(id) {
   if (!window.maplibregl) return null;
   const m = new maplibregl.Map({ container: id, center: depot, zoom: 12.6, attributionControl: { compact: true },
     style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": paper } }] },
-    localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif" });
+    localIdeographFontFamily: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', sans-serif" , locale: MAP_JA });
   m.on("error", () => {});
   m.on("load", () => { try {
     m.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap · OpenFreeMap" });
@@ -703,7 +827,14 @@ function kmChart(rows) {
 }
 async function loadInsights() {
   const T = localDay(), F = addDays(T, -30);
-  const [st0, vd, sp, pl, sv] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T), api.svcStats(F, T).catch(() => ({}))]);
+  const [st0, vd, sp, pl, sv, rt] = await Promise.all([api.stats(F, T), api.vanDays(F, T), api.spots(F, T), api.plans(F, T), api.svcStats(F, T).catch(() => ({})), api.ratings(F, T).catch(() => null)]);
+  // お客様の評価: the share in one line, then every 不満 visit so the manager can call back.
+  $("ratebox").hidden = !rt || !rt.n;
+  if (rt && rt.n) {
+    const pc = n => Math.round(100 * n / rt.n);
+    $("rates").innerHTML = `<p class="rsum"><b>満足 ${pc(rt.good)}%</b>　ふつう ${pc(rt.ok)}%・不満 ${pc(rt.bad)}%　<span class="mut">回答 ${rt.n}件${rt.asked ? `（リンクを送った完了 ${rt.asked}件のうち）` : ""}${rt.quick ? `・完了から2分以内の回答 ${rt.quick}件` : ""}${rt.changed ? `・管理者の訂正 ${rt.changed}件` : ""}</span></p>`
+      + (rt.low || []).map(l => `<div><div><b>${esc(l.site)}</b><p>${md(l.at.slice(0, 10))}・${esc(l.kind)}・${esc(l.tech || "")}${l.note ? `・${esc(l.note)}` : ""}</p></div><span class="pill">不満</span></div>`).join("");
+  }
   const kp = (ja, val, unit, cap) => `<div><dl><dt>${ja}</dt><dd>${val ?? "—"}${val != null && unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   $("skpis").hidden = !sv.jobs;
   // Service visits have time windows and urgent repairs, so a shortest-distance reorder is the wrong advice there.
@@ -741,7 +872,7 @@ async function loadInsights() {
       { type: "circle", paint: { "circle-radius": ["get", "r"], "circle-color": dark ? "#F0924A" : "#E07A2C", "circle-opacity": 0.55, "circle-stroke-color": dark ? "#F0924A" : "#E07A2C", "circle-stroke-width": 1 } });
     fitTo(smap, sp.map(s => [s.lon, s.lat]));
   });
-  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${v.stops_per_h != null ? `${(+v.stops_per_h).toFixed(1)}<small> 件</small>` : "—"}</td><td class="num">${(+v.dwell_min).toFixed(1)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding >= 5 ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="9"><p class="empty">運行記録がまだありません。</p></td></tr>`;
+  $("itable").tBodies[0].innerHTML = st.map(v => `<tr><td><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</td><td class="num">${v.days}<small> 日</small></td><td class="num">${Math.round(v.km)}<small> km</small></td><td class="num">${(+v.drive_h).toFixed(1)}<small> 時間</small></td><td class="num">${v.stops}</td><td class="num">${Math.round(+v.dwell_min)}<small> 分</small></td><td><span class="kps"><i class="${+v.km_per_stop === max ? "hi" : ""}" style="width:${Math.round(110 * v.km_per_stop / max)}px"></i><span>${(+v.km_per_stop).toFixed(2)} km</span></span></td><td class="num ${v.speeding >= 5 ? "wa" : ""}">${v.speeding}</td></tr>`).join("") || `<tr><td colspan="8"><p class="empty">運行記録がまだありません。</p></td></tr>`;
   labelCells($("itable"));
 }
 $("repeat").addEventListener("click", e => { const a = e.target.closest("[data-site]"); if (a) siteSel = a.dataset.site; });
@@ -759,6 +890,22 @@ const STATUS = { open: "未手配", assigned: "予定", on_site: "作業中", do
 Object.assign(api0, {
   async dayJobs(d) { const { data, error } = await sb.rpc("day_jobs", { p_day: d }); if (error) throw error; return data || []; },
   async nearby(id) { const { data, error } = await sb.rpc("nearby_vans", { p_job: id }); if (error) throw error; return data || []; },
+  // 記録簿の控え (0027): who saved which period. The demo keeps it on the page only.
+  async lastExport() { if (demo) return demoExp(); const { data, error } = await sb.rpc("last_export"); if (error) throw error; return data; },
+  async logExport(f, t, n) { if (demo) { demoExp().recent.unshift({ period_from: f, period_to: t, rows: n, by_name: "佐藤 一郎", created_at: new Date().toISOString() }); demoExp().recent[0].server_rows = n; if (f <= demoExp().last_week_from && t >= demoExp().last_week_to) demoExp().last_week_saved = demoExp().last_week_done = true; return; }
+    const { error } = await sb.rpc("log_export", { p_from: f, p_to: t, p_rows: n }); if (error) throw error; },
+  async pinState() { if (demo) return { state: "none" }; const { data } = await sb.rpc("my_pin_state"); return data || { state: "none" }; },
+  async setPin(p, old) { const { data, error } = await sb.rpc("set_my_pin", { p_pin: p, p_old: old || null }); if (error) throw error; return data; },
+  async ratings(f, t) { if (demo) return { n: 52, good: 46, ok: 5, bad: 1, asked: 61, low: [{ site: "らーめん 銀杏", at: "2026-12-16T05:20:00Z", kind: "修理", tech: "加藤 さくら", note: "部品取り寄せのため再訪問" }] };
+    const { data, error } = await sb.rpc("rating_stats", { p_from: f, p_to: t }); if (error) throw error; return data; },
+  async jobReport(id) {
+    if (demo) return { photos: [{ when: "before" }, { when: "before" }, { when: "after" }, { when: "after" }], signature_path: "demo", signed_by: "料理長 森", report_path: "demo", rating: 3 };
+    const { data, error } = await sb.from("jobs").select("photos, signature_path, signed_by, report_path, rating").eq("id", id).single(); if (error) throw error; return data; },
+  async signed(paths) {
+    if (!paths.length) return {};
+    const { data } = await sb.storage.from("fleet-photos").createSignedUrls(paths, 600);
+    return Object.fromEntries((data || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])); },
+  async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
   async sites() { const { data } = await sb.rpc("site_list"); return data || []; },
@@ -814,13 +961,16 @@ function gantt() {
     const w = Math.max(1.6, jpos(e) - jpos(s));
     const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "breach" || j.sla === "risk") && !["cancelled", "done"].includes(j.status) ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
     const win = j.window_start && j.window_end && j.kind !== "emergency" ? `<i class="g-win" style="left:${jpos(j.window_start)}%;width:${jpos(j.window_end) - jpos(j.window_start)}%"></i>` : "";
-    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
+    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" data-code="${({ "定期点検": "点", "修理": "修", "設置": "設", "部品納品": "納" })[j.kind_ja] || ""}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };
   $("gantt").innerHTML = head + [...rows.entries()].map(([k, r]) => `<div class="g-row${k === "" ? " g-open" : ""}"><span class="g-van"><span class="van" style="background:${esc(r.ink)}"></span>${k === "" ? `${esc(r.name)}<small>${r.list.length}件</small>` : `${esc(r.driver || r.name)}<small>${r.driver ? esc(r.name) : ""}</small>`}</span><span class="g-track" style="height:${lanes(r.list) * 28 + 2}px">${hours.map(h => `<i class="g-h" style="left:${(h - JH0) / (JH1 - JH0) * 100}%"></i>`).join("")}${r.list.map(blk).join("")}${nowAt}</span></div>`).join("");
   tinyBlocks();
+  // Phones: the chart is too narrow to tap short visits, so the same day is also a plain list, in time order.
+  const all = [...rows.values()].flatMap(r => r.list).sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
+  $("jlist").innerHTML = all.map(j => `<button class="jl${jsel === j.id ? " sel" : ""}" data-j="${esc(j.id)}"><span class="t">${hm(startOf(j))}</span><span><b>${esc(j.site)}</b><small>${esc(j.title || "")}${j.vehicle ? `・${esc(j.driver || j.vehicle)}` : ""}</small></span>${(() => { const late = (j.sla === "breach" || j.sla === "risk") && !["done", "cancelled"].includes(j.status); return `<span class="pill${j.status === "open" || late ? "" : j.status === "done" ? " ok" : " n"}">${j.status === "open" ? "未手配" : late ? SLA[j.sla] : STATUS[j.status] || ""}</span>`; })()}</button>`).join("") || `<p class="empty">この日の作業はありません。</p>`;
 }
-// A block narrower than its text shows no text; the name is in the tooltip.
-function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => b.classList.toggle("tiny", b.offsetWidth < 70)); }
+// A block narrower than its text shows the kind's one-letter code (点 修 設 納); the name is in the tooltip.
+function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => { b.classList.toggle("tiny", b.offsetWidth < 70); b.classList.toggle("dot", b.offsetWidth < 18); }); }
 addEventListener("resize", tinyBlocks);
 function jobMap(j) {
   if (!jmap) jmap = miniMap("jmap"); else jmap.resize();
@@ -843,7 +993,7 @@ async function showJob(id) {
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
-    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></div>
+    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
         ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : `${hm(j.window_start)}–${hm(j.window_end)}`)}
@@ -851,9 +1001,11 @@ async function showJob(id) {
         ${j.arrived_at ? t("到着", `${hm(j.arrived_at)}${j.kind === "emergency" ? `（受付から${dur(mins(j.created_at, j.arrived_at))}）` : ""}${j.finished_at ? `　完了 ${hm(j.finished_at)}・作業 ${dur(mins(j.arrived_at, j.finished_at))}` : ""}`) : ""}
         ${j.result_note ? t("報告", esc(j.result_note)) : ""}${j.parts ? t("部品", esc(j.parts)) : ""}
         ${j.access_note ? t("現場メモ", esc(j.access_note)) : ""}</dl>
+      <div id="jrep"></div>
       ${canAssign ? `<h3 class="railh">近い車両</h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
   };
   render(); jobMap(j);
+  if (["on_site", "done", "parts"].includes(j.status)) jobReport(j);
   if (!canAssign) return;
   try { near = await api.nearby(j.id); } catch (err) { $("near").innerHTML = `<p class="mut">検索できませんでした：${esc(err.message)}</p>`; return; }
   if (jsel !== id) return;
@@ -869,9 +1021,34 @@ async function showJob(id) {
   if (near.length) labelCells($("near").querySelector("table"));
   jobMap(j);
 }
+// 作業報告: the technician's before/after photos, the customer's signature and the PDF, straight from the van.
+// The office no longer waits for paper (「報告書のために事務所へ戻らなくていい」).
+async function jobReport(j) {
+  let r;
+  try { r = await api.jobReport(j.id); } catch { return; }
+  if (jsel !== j.id || !r) return;
+  const ph = r.photos || [];
+  if (!ph.length && !r.signature_path && !r.report_path && !r.rating) return;
+  const urls = !demo ? await api.signed([...ph.map(p => p.path), r.signature_path, r.report_path].filter(Boolean)) : {};
+  const tile = (p, label) => urls[p.path] ? `<a href="${esc(urls[p.path])}" target="_blank" rel="noopener"><img src="${esc(urls[p.path])}" alt="${label}" loading="lazy"></a>` : `<span class="ph">${label}</span>`;
+  const group = (when, label) => { const g = ph.filter(p => p.when === when); return g.length ? `<div><small>${label} ${g.length}枚</small><div class="phs">${g.map(p => tile(p, label)).join("")}</div></div>` : ""; };
+  $("jrep").innerHTML = `<h3 class="railh">作業報告</h3><div class="jrep">${group("before", "作業前")}${group("after", "作業後")}
+    ${r.rating ? `<div><small>お客様の評価</small><b class="${r.rating === 1 ? "wa" : ""}">${["", "不満", "ふつう", "満足"][r.rating]}</b></div>` : ""}
+    ${r.signature_path ? `<div><small>確認のサイン${r.signed_by ? `・${esc(r.signed_by)}様` : ""}</small><div class="phs">${urls[r.signature_path] ? `<img class="sig" src="${esc(urls[r.signature_path])}" alt="サイン">` : `<span class="ph sig">サイン</span>`}</div></div>` : ""}</div>
+    ${r.report_path ? `<p>${urls[r.report_path] ? `<a class="btn ghost sm" href="${esc(urls[r.report_path])}" target="_blank" rel="noopener">作業報告書（PDF）を開く</a>` : `<span class="btn ghost sm" aria-disabled="true">作業報告書（PDF）</span>`}</p>` : ""}`;
+}
 $("gantt").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) showJob(b.dataset.j); });
+$("jlist").addEventListener("click", e => { const b = e.target.closest("[data-j]"); if (b) { showJob(b.dataset.j); $("jdetail").scrollIntoView({ block: "start" }); } });
 $("jdetail").addEventListener("click", async e => {
   const s = e.target.closest("[data-site]"); if (s) { siteSel = s.dataset.site; return; }
+  // 到着予定リンク: one link per job; the customer sees status and a rough time, never the map.
+  if (e.target.closest("[data-share]")) {
+    try { const tok = await api.shareJob(jsel), url = new URL(tok === "demo" ? "eta.html?demo" : `eta.html#${tok}`, location.href).href;
+      await navigator.clipboard.writeText(url).catch(() => {});
+      $("jfinding").innerHTML = `<b class="okb">到着予定のリンクをコピーしました。</b>　メールやSMSでお客様に送ってください。<a href="${esc(url)}" target="_blank" rel="noopener">開いて確認</a>`; }
+    catch (err) { alertErr(err); }
+    return;
+  }
   const a = e.target.closest("button[data-a]"); if (!a) return;
   a.disabled = true; a.textContent = "手配中…";
   try { const r = await api.assign(jsel, a.dataset.a); const id = jsel; await loadJobs(); showJob(id);
@@ -937,15 +1114,19 @@ async function showSite(id) {
   siteSel = id; document.querySelectorAll("#stable tr[data-s]").forEach(r => r.classList.toggle("sel", r.dataset.s === id));
   const s = await api.site(id); if (!s) return;
   const old = e => e.installed_on && (new Date().getFullYear() - +e.installed_on.slice(0, 4)) >= 10;
-  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="mut">${esc(s.code || "")}</span></div>
-    <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt>現場メモ</dt><dd>${esc(s.access_note)}</dd>` : ""}</dl>
+  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="row"><span class="mut">${esc(s.code || "")}</span><button class="btn ghost sm" data-print title="機器台帳と訪問の履歴を、お客様に渡せる1枚にして印刷します">印刷</button></span></div>
+    <p class="ponly">${esc($("office").textContent)}　${new Date().toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric" })}現在</p>
+    <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt class="nop">現場メモ</dt><dd class="nop">${esc(s.access_note)}</dd>` : ""}</dl>
     <h3 class="railh">機器台帳</h3>
     <table class="eq"><thead><tr><th>機器</th><th>設置</th><th>前回</th><th class="num">修理</th></tr></thead><tbody>${s.equipment.map(e => `<tr><td>${esc(e.model || e.kind)}${old(e) && e.repairs_90d >= 2 ? ` <span class="pill late">入れ替え提案</span>` : ""}<small class="mut" style="display:block">製造番号 ${esc(e.serial || "—")}</small></td><td class="${old(e) ? "wa" : ""}">${e.installed_on ? e.installed_on.slice(0, 7).replace("-", "年") + "月" : "—"}</td><td>${e.last ? md(localDay(new Date(e.last))) : "—"}</td><td class="num${e.repairs_90d >= 2 ? " wa" : ""}">${e.repairs_90d}</td></tr>`).join("")}</tbody></table>
-    <h3 class="railh">訪問の履歴　<small class="mut">GPSの到着・出発から自動記録</small></h3>
-    <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late">枠の後</span>` : ""}
-      <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} ${esc(v.driver || "")}` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<br>${esc(v.note)}` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
+    <h3 class="railh">訪問の履歴　<small class="mut nop">GPSの到着・出発から自動記録</small></h3>
+    <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late nop">枠の後</span>` : ""}
+      <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} <span class="nop">${esc(v.driver || "")}</span><span class="pin2">${esc((v.driver || "").split(/[ 　]/)[0])}</span>` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<span class="nop"><br>${esc(v.note)}</span>` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
 }
 $("stable").addEventListener("click", e => { const r = e.target.closest("tr[data-s]"); if (r) showSite(r.dataset.s); });
+// 現場の印刷: only this card goes on paper (機器台帳 + 訪問の履歴), for the customer's own file.
+$("sdetail").addEventListener("click", e => { if (!e.target.closest("[data-print]")) return; document.body.classList.add("psite"); print(); });
+addEventListener("afterprint", () => document.body.classList.remove("psite"));
 const views = { today: loadToday, jobs: loadJobs, sites: loadSites, roll: loadRoll, vehicles: loadVehicles, settings: loadSettings, insights: loadInsights, records: loadRecords, team: loadTeam };
 function route() {
   const v = views[location.hash.slice(1)] ? location.hash.slice(1) : "today";
@@ -966,13 +1147,37 @@ function route() {
   if (v === "today" && map) setTimeout(() => map.resize(), 0);
   if (v === "jobs" && jmap) setTimeout(() => jmap.resize(), 0);
 }
+// Opening 今日 (or coming back to it after a step) checks the setup steps again (registered before route).
+addEventListener("hashchange", () => { if (!location.hash || location.hash === "#today") setupCard.at = 0; });
 addEventListener("hashchange", route);
+// 「メインへ移動」: focus the page body without touching the hash (the hash picks the tab).
+// ⓘ buttons say which heading they explain (「今日の運行の説明」), not 13 times 「説明」.
+document.querySelectorAll(".tip>summary").forEach(t => { const h = t.closest("div")?.querySelector("h1,h2,h3"); if (h) t.setAttribute("aria-label", `${h.textContent.trim()}の説明`); });
+// Wide tables: the scroll box takes keyboard focus only while it really scrolls sideways, and is named by its card's heading.
+const scrollRO = new ResizeObserver(es => es.forEach(({ target }) => { const b = target.closest(".scroll") || target; if (!b.matches(".scroll:not(.chips)")) return;
+  if (b.scrollWidth > b.clientWidth + 1) { const h = b.closest(".card,section")?.querySelector("h1,h2"); b.tabIndex = 0; b.setAttribute("role", "region"); if (h) b.setAttribute("aria-label", `${h.textContent.trim()}（横にスクロールできます）`); }
+  else { b.removeAttribute("tabindex"); b.removeAttribute("role"); b.removeAttribute("aria-label"); } }));
+const watchScroll = () => document.querySelectorAll(".scroll:not(.chips)").forEach(b => { if (b._ro) return; b._ro = 1; scrollRO.observe(b); b.firstElementChild && scrollRO.observe(b.firstElementChild); });
+watchScroll(); new MutationObserver(watchScroll).observe(document.body, { childList: true, subtree: true });
+document.querySelector(".skip")?.addEventListener("click", e => { e.preventDefault(); $("main").focus(); });
 
 function tick() { $("clock").textContent = new Date().toLocaleString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }); }
 $("copyinv").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("invite").textContent); $("copyinv").textContent = "コピーしました"; } catch {} });
 
 async function start() {
-  const me = await api.me();
+  let me = await api.me();
+  // New sign-up whose mail had to be confirmed first: the company name and person's name travel with the
+  // account itself (user_metadata), so the company is made at their first sign-in on any device.
+  if (!me && !demo) {
+    const { data: { user } } = await sb.auth.getUser(), md = user?.user_metadata || {};
+    if (md.kf_company && md.kf_name) {
+      const { error } = await sb.rpc("create_company", { company_name: md.kf_company, admin_name: md.kf_name });
+      me = await api.me();   // also covers a second tab that made it first
+      if (!me && error) alertErr(error);
+    }
+  }
+  if (!me) return noCompany("このアカウントはまだ会社に登録されていません。ドライバーの方は、iPhoneの「Kaidō Fleet」アプリで招待コードを入れてください。会社として始める方は、下で会社を登録してください。", true);
+  if (me.role === "driver") return noCompany("この画面は管理者用です。ドライバーの方は、iPhoneの「Kaidō Fleet」アプリをお使いください。");
   $("office").textContent = me.office; $("user").textContent = me.name; $("avatar").textContent = (me.name || "?").trim().slice(0, 1); $("invite").textContent = me.invite || "—";
   // Records are kept a year: the last 13 months, labelled in Japanese
   $("month").innerHTML = [...Array(13)].map((_, i) => { const [y, m] = localDay().split("-").map(Number), k = y * 12 + (m - 1) - i, Y = Math.floor(k / 12), M = k % 12 + 1; return `<option value="${Y}-${String(M).padStart(2, "0")}">${Y}年${M}月</option>`; }).join("");
@@ -993,6 +1198,7 @@ else if (demo) {
   $("demo-note").innerHTML = `<b>体験モード</b>サンプル会社のデータです。自由に操作できますが、変更は保存されません。<button class="link" id="demoend">体験を終える</button>`;
   $("demoend").onclick = () => { sessionStorage.removeItem("kfDemo"); location.href = location.pathname; };
   $("signout").hidden = false; $("signout").textContent = "体験を終える";
+  document.querySelectorAll('a[href="check.html"]').forEach(a => { a.href = "check.html?demo"; });
   $("signout").addEventListener("click", () => $("demoend").click());
   start();
 }
@@ -1001,16 +1207,38 @@ else {
   $("signout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
   sb.auth.getSession().then(({ data }) => data.session ? start() : $("login").showModal());
   $("ldemo").addEventListener("click", () => { sessionStorage.setItem("kfDemo", "1"); location.reload(); });
+  // パスワードを忘れた方: Supabase mails a link back to this page; opening it lets the person set a new one.
+  $("lforgot").addEventListener("click", async () => {
+    const email = $("lemail").value.trim();
+    if (!email) { $("lerr").textContent = "メールアドレスを入れてから押してください。"; $("lemail").focus(); return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    $("lerr").textContent = error ? error.message : "パスワードを決め直すためのメールを送りました。メールのリンクを開いてください。";
+  });
+  sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { $("login").open && $("login").close(); $("pwdlg").showModal(); } });
+  $("pwform").addEventListener("submit", async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $("pwnew").value });
+    if (error) { $("pwerr").textContent = error.message; return; }
+    $("pwdlg").close(); location.replace(location.pathname);
+  });
   $("lnew").addEventListener("change", e => { $("lnewf").hidden = !e.target.checked; });
   $("lform").addEventListener("submit", async e => {
     e.preventDefault();
     const email = $("lemail").value, password = $("lpass").value;
     if ($("lnew").checked) {
-      const { error } = await sb.auth.signUp({ email, password });
+      if (!$("lco").value.trim() || !$("lname").value.trim()) { $("lerr").textContent = "会社名とお名前を入れてください。"; return; }
+      if (password.length < 8) { $("lerr").textContent = "パスワードは8文字以上にしてください。"; return; }
+      const { data: su, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname,
+        data: { kf_company: $("lco").value.trim().slice(0, 100), kf_name: $("lname").value.trim().slice(0, 100) } } });
       if (error) { $("lerr").textContent = error.message; return; }
+      if (!su.session) {
+        // Mail confirmation is on: the company is made at the first sign-in after confirming (start reads user_metadata).
+        $("lerr").textContent = "確認のメールを送りました。メールのリンクを開いてから、ここでログインしてください。会社はそのときに作られます。";
+        return;
+      }
     }
     const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) { $("lerr").textContent = error.message; return; }
+    if (error) { $("lerr").textContent = /confirm/i.test(error.message) ? "メールアドレスの確認がまだです。届いたメールのリンクを開いてください。" : /invalid/i.test(error.message) ? "メールアドレスかパスワードが違います。" : error.message; return; }
     if ($("lnew").checked) {
       const { error: e2 } = await sb.rpc("create_company", { company_name: $("lco").value.trim(), admin_name: $("lname").value.trim() });
       if (e2) { $("lerr").textContent = e2.message; return; }
@@ -1018,4 +1246,188 @@ else {
     $("login").close(); start();
   });
 }
+// LINE WORKSに通知: the room URL is stored server-side and only its last 4 characters come back.
+{
+  const el = id => document.getElementById(id);
+  const say = h => {
+    const on = !!(h && h.on); el("lwnames").checked = !!(h && h.names);
+    const last = !on || !h.last_at ? "" : h.last >= 200 && h.last < 300 ? "　前回の送信：成功" : h.last ? `　前回の送信：失敗（${h.last}）。URLを確認してください` : h.last_err ? `　前回の送信：失敗（${h.last_err}）` : `　最後の送信：${new Date(h.last_at).toLocaleString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}（結果は確認できません）`;
+    el("lwrule").textContent = !on ? "まだ設定されていません。" : `送信先：…${h.tail}　新しいお知らせはこのトークルームにも届きます（期限のお知らせは除く・10分に10件まで）。${h.names ? "名前と測定値も送ります。" : "号車と内容だけを送ります。"}${last}`;
+    el("lwtest").disabled = el("lwoff").disabled = !on; };
+  const load = async () => { if (demo) return say({ on: false }); const { data } = await sb.rpc("lineworks_hook"); say(data); };
+  const save = async url => { if (demo) { el("lwrule").textContent = "体験モードでは保存されません。"; return; } const { data, error } = await sb.rpc("set_lineworks_hook", { p_url: url, p_names: el("lwnames").checked }); if (error) throw error; el("lwurl").value = ""; say(data); };
+  addEventListener("hashchange", () => { if (location.hash === "#settings") load(); });
+  if (location.hash === "#settings") load();
+  // An empty URL box with 保存 only changes the names setting (null keeps the stored URL).
+  el("lwform").addEventListener("submit", async e => { e.preventDefault(); try { await save(el("lwurl").value.trim() || null); } catch (err) { el("lwrule").textContent = err.message; } });
+  el("lwoff").onclick = async () => { try { await save(""); } catch (err) { el("lwrule").textContent = err.message; } };
+  el("lwtest").onclick = async () => { const { error } = await sb.rpc("lineworks_test"); el("lwrule").textContent = error ? error.message : "テストを送りました。トークルームに届いたか確認してください（数秒かかります）。"; };
 }
+// 事務所の端末: each manager's own 4-digit PIN for confirming on the office tablet.
+{
+  const show = async () => {
+    const st = await api.pinState().catch(() => ({ state: "none" })), has = st.state !== "none";
+    document.getElementById("pinoldl").hidden = !has;
+    document.getElementById("pinrule").textContent = st.state === "locked"
+      ? (st.until ? `まちがいが続いたため、${new Date(st.until).toLocaleTimeString("ja-JP", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}までロックされています。` : "まちがいが20回になったためロックされています。ログアウトしてパスワードでログインし直し、新しい番号を設定してください。")
+      : has ? "登録済みです。変更するときは今の番号と新しい番号を入れてください。忘れたときは、パスワードでログインし直してから10分以内なら今の番号なしで設定できます。" : "まだ登録されていません。登録すると、事務所の端末が使えるようになります。"; };
+  addEventListener("hashchange", () => { if (location.hash === "#settings") show(); });
+  if (location.hash === "#settings") show();
+  document.getElementById("pinform").addEventListener("submit", async e => { e.preventDefault();
+    try { const r = await api.setPin(document.getElementById("pin").value, document.getElementById("pinold").value);
+      if (r && r !== "ok") { document.getElementById("pinrule").textContent = r === "locked" ? "ロック中のため変更できません。パスワードでログインし直してから設定してください。" : "今の暗証番号が違います。"; return; }
+      e.target.reset(); show(); } catch (err) { alertErr(err); } });
+}
+
+// 乗り換え: vans, or customer sites with their machines, from a CSV (Excel or the old service's export).
+// Headers can be in any order and use common names; Shift_JIS files from Excel work too. Sites are placed
+// on the map from their address with the 国土地理院 address search (free, no key). Running the same file
+// twice updates rows instead of adding copies.
+{
+  const IM = {
+    vehicles: { title: "車両をCSVから取り込む", rpc: "import_vehicles",
+      help: "1行に1台。「車両名」は必須です。同じ車両名があれば、空でない項目だけ上書きします。",
+      cols: { name: ["車両名", "車両", "号車", "車番", "名称"], plate: ["ナンバー", "登録番号", "車両番号"], model: ["車種", "型式"],
+              shaken: ["車検", "車検満了日", "車検期限", "車検有効期限"], periodic: ["定期点検", "12か月点検", "法定点検", "点検期限"], insurance: ["保険", "保険満期", "保険期限", "任意保険満期"] },
+      sample: [["車両名", "ナンバー", "車種", "車検満了日", "定期点検", "保険満期"], ["12号車", "品川 480 あ 12-34", "ハイエース", "2027/03/31", "2026/09/30", "2027/04/01"]],
+      dates: ["shaken", "periodic", "insurance"], need: ["name"] },
+    sites: { title: "顧客と機器をCSVから取り込む", rpc: "import_sites",
+      help: "1行に機器1台（機器がない現場は1行）。「店名」と「住所」は必須です。住所から地図上の位置を調べます。同じ顧客コード（なければ店名と住所）の現場は上書きします。",
+      cols: { code: ["顧客コード", "コード", "現場コード", "得意先コード"], name: ["店名", "現場名", "顧客名称", "施設名", "得意先名", "名称"], kind: ["業種", "種類"],
+              customer: ["会社名", "顧客", "法人名", "チェーン"], address: ["住所", "所在地", "設置場所住所"], phone: ["電話", "電話番号", "TEL"],
+              hours: ["営業時間"], note: ["現場メモ", "備考", "メモ"], months: ["点検間隔", "点検周期", "点検間隔（月）"],
+              lat: ["緯度", "lat"], lng: ["経度", "lng", "lon"], eq_kind: ["機器", "機種", "機器名", "品名"], model: ["型式", "型番", "モデル"],
+              serial: ["製造番号", "シリアル", "機番", "S/N"], installed: ["設置日", "設置年月", "納入日"] },
+      sample: [["顧客コード", "店名", "業種", "住所", "電話", "営業時間", "現場メモ", "点検間隔", "機器", "型式", "製造番号", "設置日"],
+               ["C-0001", "らーめん 銀杏", "飲食店", "東京都品川区東大井5-18-11", "03-0000-0000", "11:00-22:00", "搬入口は裏手", "3", "製氷機", "IM-45", "A31860", "2019/06/01"]],
+      dates: ["installed"], need: ["name", "address"] } };
+  let mode = null, rows = [];
+  const el = id => document.getElementById(id);
+  const norm = h => String(h).replace(/^\uFEFF/, "").replace(/[\s　]/g, "").toLowerCase();
+  // CSV with quotes, commas and line breaks inside quotes.
+  function parse(t) {
+    const out = []; let row = [], f = "", q = false;
+    for (let i = 0; i < t.length; i++) { const c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); out.push(row); row = []; f = ""; }
+      else f += c; }
+    if (f !== "" || row.length) { row.push(f); out.push(row); }
+    return out.filter(r => r.some(c => c.trim() !== ""));
+  }
+  // 2027/3/31, 2027-03-31, 2027年3月31日, 2027/3 (first day), 令和9年3月31日 / R9.3.31
+  function date(s) {
+    s = String(s || "").trim().replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0)); if (!s) return "";
+    let m = /^(令和|R)\s*(\d+|元)[年.\/-](\d+)(?:[月.\/-](\d+))?/i.exec(s);
+    if (m) return iso(2018 + (m[2] === "元" ? 1 : +m[2]), +m[3], +(m[4] || 1));
+    m = /^(\d{4})[年.\/-](\d{1,2})(?:[月.\/-](\d{1,2}))?/.exec(s);
+    return m ? iso(+m[1], +m[2], +(m[3] || 1)) : null;
+  }
+  const iso = (y, mo, d) => { const t = new Date(Date.UTC(y, mo - 1, d)); return t.getUTCMonth() === mo - 1 ? t.toISOString().slice(0, 10) : null; };
+  async function read(file) {
+    const buf = await file.arrayBuffer();
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { return new TextDecoder("shift_jis").decode(buf); }
+  }
+  const cache = {};   // kept while the page is open, so choosing the file again doesn't look addresses up twice
+  let busy = false;
+  async function geocode(list, done) {
+    let n = 0; busy = true; list = list.filter(a => !(a in cache));
+    // One request at a time, about 10 a second, to be polite to the free public service. Only the address is sent.
+    // A hit whose title stops before the house number is marked rough (町名まで).
+    for (const a of list) {
+      try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
+        cache[a] = j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[0-9０-９一二三四五六七八九十]+丁目/, "")) } : null; } catch { /* not cached: tried again next time */ }
+      done(++n, list.length); await new Promise(r => setTimeout(r, 100));
+    }
+    busy = false;
+    return cache;
+  }
+  const show = (html, msg) => { el("imprev").innerHTML = html; el("immsg").textContent = msg || ""; };
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-im]"); if (!b) return;
+    mode = b.dataset.im; rows = []; el("imform").reset(); el("imgo").disabled = true; show("");
+    el("imtitle").textContent = IM[mode].title; el("imhelp").textContent = IM[mode].help; el("imdlg").showModal();
+  });
+  // Closing mid-lookup would throw away minutes of work: ask first (Esc and 閉じる both come here).
+  el("imdlg").addEventListener("cancel", e => { if (busy && !confirm("住所の位置を調べている途中です。閉じますか？（調べ終えた住所は覚えています）")) e.preventDefault(); });
+  el("imdlg").querySelector("[data-close]").addEventListener("click", e => { if (busy && !confirm("住所の位置を調べている途中です。閉じますか？（調べ終えた住所は覚えています）")) e.stopImmediatePropagation(); }, true);
+  el("imtpl").onclick = () => {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + IM[mode].sample.map(r => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    Object.assign(document.createElement("a"), { href: url, download: mode === "sites" ? "import-sites-sample.csv" : "import-vehicles-sample.csv" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  el("imfile").onchange = async () => {
+    const f = el("imfile").files[0]; rows = []; el("imgo").disabled = true; if (!f) return show("");
+    if (f.size > 5e6) return show("", "ファイルが大きすぎます（5MBまで）。何回かに分けて取り込んでください。");
+    const cfgI = IM[mode], t = parse(await read(f));
+    if (t.length < 2) return show("", "見出しの行と、1行以上のデータが必要です。");
+    const head = t[0].map(norm), idx = {};
+    for (const [k, names] of Object.entries(cfgI.cols)) { const i = head.findIndex(h => names.some(n => norm(n) === h)); if (i >= 0) idx[k] = i; }
+    const miss = cfgI.need.filter(k => !(k in idx) && !(k === "address" && "lat" in idx));
+    if (miss.length) return show("", `見出しに「${miss.map(k => cfgI.cols[k][0]).join("」「")}」が見つかりません。見本のCSVと同じ見出しにしてください。`);
+    const bad = [];
+    rows = t.slice(1).map((r, n) => { const o = { row: n + 2 }; for (const k in idx) o[k] = (r[idx[k]] || "").trim();
+      for (const k of cfgI.dates) if (o[k] !== undefined) { const d = date(o[k]); if (d === null) { bad.push(`${n + 2}行目の${cfgI.cols[k][0]}「${o[k]}」`); o[k] = ""; } else o[k] = d; }
+      if (o.lat) { o.lat = Number(o.lat); o.lng = Number(o.lng); if (!isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      const cap = { name: 100, address: 200, note: 500 }; for (const k in cap) if (o[k]) o[k] = o[k].slice(0, cap[k]);
+      if (o.months) { const m = parseInt(o.months, 10); o.months = m >= 1 ? String(Math.min(m, 24)) : ""; }
+      return o; }).filter(o => o.name);
+    let lost = [];
+    if (mode === "sites") {
+      const need = [...new Set(rows.filter(o => o.lat == null && o.address).map(o => o.address))];
+      if (need.length && !demo) {
+        el("immsg").textContent = `住所から地図上の位置を調べています… 0 / ${need.length}`;
+        const pos = await geocode(need, (i, n) => { el("immsg").textContent = `住所から地図上の位置を調べています… ${i} / ${n}`; });
+        rows.forEach(o => { const g = pos[o.address]; if (o.lat == null && g) { o.lng = g.at[0]; o.lat = g.at[1]; o.rough = g.rough; } });
+      }
+      if (demo) rows.forEach(o => { if (o.lat == null) { o.lat = 35.6; o.lng = 139.7; } });
+      lost = rows.filter(o => o.lat == null); rows = rows.filter(o => o.lat != null);
+    }
+    const sites = mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : 0;
+    const keys = Object.keys(idx).filter(k => !["lat", "lng"].includes(k)).slice(0, 6);
+    show(`<p><b>${mode === "sites" ? `${sites}か所・${rows.length}行` : `${rows.length}台`}</b>を取り込みます。</p>
+      <div class="scroll"><table class="imt"><thead><tr>${keys.map(k => `<th>${esc(cfgI.cols[k][0])}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(o => `<tr>${keys.map(k => `<td>${esc(o[k] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
+      ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
+      ${rows.some(o => o.rough) ? `<p class="mut">${new Set(rows.filter(o => o.rough).map(o => o.name)).size}か所は番地まで見つからず、位置は町名までです（${esc(rows.find(o => o.rough).name)} など）。到着の記録がずれるときは、取り込んだあとに位置を直してください。</p>` : ""}
+      ${bad.length ? `<p class="wa">読めない日付は空欄にします：${esc(bad.slice(0, 3).join("、"))}${bad.length > 3 ? " ほか" : ""}</p>` : ""}`);
+    el("imgo").disabled = !rows.length;
+  };
+  el("imform").addEventListener("submit", async e => {
+    e.preventDefault(); if (!rows.length) return;
+    el("imgo").disabled = true; el("immsg").textContent = "取り込んでいます…";
+    try {
+      const r = demo ? { new: mode === "sites" ? new Set(rows.map(o => o.code || o.name + "|" + o.address)).size : rows.length, updated: 0, equipment: mode === "sites" ? rows.filter(o => o.eq_kind).length : 0 } : await (async () => {
+        // 250 rows per call, so a long list never runs into the server's time limit; counts are added up.
+        // About 250 rows per call, cut only where the site changes, so one site's machines never straddle two
+        // calls (it would count as both new and updated).
+        const key = o => o.code || o.name + "|" + o.address, chunks = [];
+        for (const o of [...rows].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.row - b.row)) {
+          const c = chunks[chunks.length - 1];
+          if (!c || (c.length >= 250 && (mode !== "sites" || key(c[c.length - 1]) !== key(o)))) chunks.push([o]); else c.push(o);
+        }
+        const tot = { new: 0, updated: 0, equipment: 0, skipped: [] }; let done = 0;
+        for (const c of chunks) {
+          el("immsg").textContent = `取り込んでいます… ${done} / ${rows.length}行`;
+          const { data, error } = await sb.rpc(IM[mode].rpc, { p_rows: c });
+          if (error) { error.partial = done > 0; throw error; }
+          tot.new += data.new || 0; tot.updated += data.updated || 0; tot.equipment += data.equipment || 0; tot.skipped.push(...(data.skipped || []));
+          done += c.length;
+        }
+        return tot; })();
+      const sk = r.skipped || [];
+      el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}${sk.length ? `　取り込めなかった行 ${sk.length}行：${sk.slice(0, 3).map(x => `${x.row}行目（${x.reason}）`).join("、")}${sk.length > 3 ? " ほか" : ""}` : ""}`;
+      rows = []; siteList = []; if (!demo) route();
+    } catch (err) {
+      el("immsg").textContent = err.partial ? `途中まで取り込みました（${err.message}）。同じファイルをもう一度選ぶと、続きから取り込めます（取り込み済みの行は上書きされるだけです）。` : "取り込めませんでした：" + err.message;
+      el("imgo").disabled = false; }
+  });
+}
+}
+
+// Add forms live in dialogs opened from the page header (one primary button per area).
+document.addEventListener("click", e => {
+  const o = e.target.closest("[data-open]"); if (o) { const d = document.getElementById(o.dataset.open); d.querySelector("form")?.reset(); const c = d.querySelector(".code"); if (c) c.hidden = true; d.showModal(); return; }
+  const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close();
+});
+
