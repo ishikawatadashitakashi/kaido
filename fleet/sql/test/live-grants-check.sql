@@ -1,4 +1,4 @@
--- Read-only. Paste into the Supabase SQL editor AFTER running 0021-0028. Changes nothing.
+-- Read-only. Paste into the Supabase SQL editor AFTER running 0021-0029. Changes nothing.
 -- Each row it returns is something the public (anon) key can reach that it should not. Expect: 0 rows
 -- (only job_eta and rate_by_token are meant for the public page). Send me any rows it shows.
 select 'function' as what, p.oid::regprocedure::text as name
