@@ -451,8 +451,11 @@ set fleet.seeding = 'on';
 insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at)
 select :'coc', (select id from vehicles where company_id = :'coc' limit 1), :H, d::timestamptz, d::timestamptz + make_interval(mins => m)
 from (values ('2025-03-03 08:30+09', 570), ('2025-03-04 08:00+09', 720), ('2025-03-05 09:00+09', 300)) v(d, m);
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at)
+select :'coc', (select id from vehicles where company_id = :'coc' limit 1), :H, '2025-03-10 09:00+09', '2025-03-12 09:00+09';
 set fleet.seeding = 'off';
 select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('hours: a day closed two days late is left out and counted', (select days_left_out = 1 and drive_h = 26.5 from hours_month('2025-03-15') where user_id = :H), (select h::text from hours_month('2025-03-15') h where user_id = :H));
 select pg_temp.ok('hours: breaks come off work and overtime', (select days = 3 and span_h = 26.5 and break_h = 2.0 and work_h = 24.5 and over_h = 3.5 and over_year_h = 3.5 and warn is null from hours_month('2025-03-15') where user_id = :H),
   (select h::text from hours_month('2025-03-15') h where user_id = :H));
 reset role;
@@ -468,15 +471,18 @@ select pg_temp.as_user(:B); set role authenticated;
 select pg_temp.ok('hours: a driver sees only their own row', (select count(*) = 1 and bool_and(user_id = :B) from hours_month()));
 select pg_temp.ok('training: driver cannot write or read the log', pg_temp.fails('select add_training(null, ''x'', null, null)') and (select count(*) from training_list()) = 0);
 reset role;
-insert into alerts (company_id, kind, title, body, driver_id) values (:'coa', 'speeding', '速度超過', 'y', :B) returning id as spd \gset
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at) values (:'coa', :'vana', :B, now() - interval '20 days 1 hour', now() - interval '20 days') returning id as drsp \gset
+insert into speed_events (company_id, drive_id, vehicle_id, driver_id, started_at, ended_at, max_speed_kmh, limit_kmh) values (:'coa', :'drsp', :'vana', :B, now() - interval '20 days', now() - interval '20 days' + interval '20 seconds', 58, 50) returning id as spev \gset
+insert into alerts (company_id, kind, title, body, driver_id, ref_id) values (:'coa', 'speeding', '速度超過', 'y', :B, :'spev') returning id as spd \gset
 select pg_temp.as_user(:A); set role authenticated;
 select pg_temp.ok('training: attendees of another company are dropped', pg_temp.run(format('select add_training(null, ''冬道の講習'', null, array[%L, %L]::uuid[])', :B, :D)) = 'ok');
 select pg_temp.ok('training: ... and the driver of this company is kept', (select jsonb_array_length(attendees) = 1 from training_list() where topic = '冬道の講習'));
-select pg_temp.ok('coach_alert then resolve_alert, as the dashboard calls them', pg_temp.run(format('select coach_alert(%L, ''速度を守る'')', :'spd')) = 'ok'
-  and pg_temp.run(format('select resolve_alert(%L, ''速度を守る'')', :'spd')) = 'ok');
+select coach_alert(:'spd', '速度を守る') as tr1 \gset
+select pg_temp.ok('coach_alert twice gives the same record', coach_alert(:'spd', '二回目') = :'tr1');
 select pg_temp.ok('coach_alert left one record tied to the alert', (select count(*) = 1 and max(alerts) = 1 and max(note) = '速度を守る' from training_list() where topic like '個別指導：%'));
 reset role;
 select pg_temp.ok('coached alert is resolved', (select resolved_at is not null and training_id is not null from alerts where id = :'spd'));
+select pg_temp.ok('coach_alert wrote the first note on the speeding event', (select coaching_note = '速度を守る' from speed_events where id = :'spev'));
 select pg_temp.as_user(:C); set role authenticated;
 select pg_temp.ok('company C cannot coach on company A alert', pg_temp.fails(format('select coach_alert(%L, ''x'')', :'spd')) and not exists (select 1 from training_list()));
 reset role;

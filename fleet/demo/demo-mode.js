@@ -79,7 +79,7 @@
       if (!n) return { data: [], error: null };
       const st = s.rpc[Object.keys(s.rpc).find(x => x.startsWith("service_stats|"))].by_person || [], r1 = x => Math.round(x * 10) / 10;
       return { error: null, data: st.map((v, i) => { const span = 9.1 + (+v.site_h + +v.drive_h) / 24 * .12 + (i * 7 % 5) * .17, over = n * Math.max(0, span - 9), y = over + (i * 13 % 7) * 9 + 60, id = s.tables.members.find(m => m.display_name === v.name)?.user_id;
-        return { user_id: id, name: v.name, days: n, drive_h: r1(v.drive_h * n / 24), site_h: r1(v.site_h * n / 24), span_h: r1(span * n), break_h: n, work_h: r1((span - 1) * n), over_h: r1(over), over_year_h: r1(y), warn: over >= 45 ? "月45時間を超えています（目安）" : over >= 36 ? "月45時間に近づいています（目安）" : null }; }).sort((a, z) => z.over_h - a.over_h) };
+        return { user_id: id, name: v.name, days: n, drive_h: r1(v.drive_h * n / 24), site_h: r1(v.site_h * n / 24), span_h: r1(span * n), break_h: n, days_left_out: v.name === "中村 亮" ? 1 : 0, work_h: r1((span - 1) * n), over_h: r1(over), over_year_h: r1(y), warn: over >= 45 ? "月45時間を超えています（目安）" : over >= 36 ? "月45時間に近づいています（目安）" : null }; }).sort((a, z) => z.over_h - a.over_h) };
     }
     if (name === "equipment_history") {
       for (const q in s.rpc) if (q.startsWith("site_detail|")) { const e = s.rpc[q].equipment.find(x => x.id === args.p_equipment);

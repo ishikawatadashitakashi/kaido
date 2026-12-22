@@ -121,9 +121,8 @@ const api0 = {
     if (alert.kind === "incident") { await api.reviewIncident(alert.ref_id, note); return; }
     if (CHECKISH.has(alert.kind)) { const { error } = await sb.rpc("confirm_check", { check_id: alert.ref_id, instruction_text: note, p_method: method, unlock }); if (error) throw error; }
     else {
-      // coach_alert writes the 指導記録 and closes the alert; resolve_alert then adds the note to the speeding event.
-      // Once the record is written, a failure of the second call must not invite a retry (it would write it twice).
-      if (coach) { const { error } = await sb.rpc("coach_alert", { p_alert: alert.id, p_note: note }); if (error) throw error; await sb.rpc("resolve_alert", { alert_id: alert.id, note }); return; }
+      // coach_alert writes the 指導記録 (once per alert), closes the alert and puts the note on the speeding event.
+      if (coach) { const { error } = await sb.rpc("coach_alert", { p_alert: alert.id, p_note: note }); if (error) throw error; return; }
       const { error } = await sb.rpc("resolve_alert", { alert_id: alert.id, note }); if (error) throw error; }
   }
 };
@@ -371,8 +370,8 @@ function openConfirm(c, instr) {
   $("cinstr").value = instr;
   $("cunlock").parentElement.hidden = c.kind !== "alcohol"; $("cunlock").checked = false;
   const m = CHECKISH.has(c.kind); $("cmethod").parentElement.hidden = !m; $("cmethod").required = m; $("cmethod").value = "";
-  // Speeding is coached, not just acknowledged: the same words go into the 指導記録, for the person it is about.
-  const co = COACHABLE.has(c.kind) && !!c.driver_id; $("ccoach").parentElement.hidden = !co; $("ccoach").checked = co && c.kind === "speeding";
+  // A coaching record is only written when the manager says they talked to the person, in the manager's own words.
+  const co = COACHABLE.has(c.kind) && !!c.driver_id; $("ccoach").parentElement.hidden = !co; $("ccoach").checked = false; $("cinstr").dataset.pre = instr; $("cinstr").placeholder = "";
   $("cok").disabled = false;
   $("clate").hidden = !(c.age_min > WIN); $("clate").textContent = c.age_min > WIN ? `チェックから${c.age_min >= 120 ? Math.floor(c.age_min / 60) + "時間" : c.age_min + "分"}経過しています。記録簿には「事後確認」と記載されます。` : "";
   $("confirm").showModal();
@@ -380,11 +379,15 @@ function openConfirm(c, instr) {
 $("alerts").addEventListener("click", e => {
   const b = e.target.closest("button[data-i]"); if (!b) return;
   const a = alerts[+b.dataset.i];
-  openConfirm(a, a.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : a.kind === "speeding" ? "制限速度の遵守を指導。" : "確認済み。");
+  openConfirm(a, a.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "確認済み。");
 });
+$("ccoach").addEventListener("change", () => { const on = $("ccoach").checked, t = $("cinstr");
+  t.placeholder = on ? "本人に伝えた内容（例：海岸通りは50 km/hまで。遅れるときは事務所へ電話する）" : "";
+  if (on && t.value === t.dataset.pre) { t.value = ""; t.focus(); } else if (!on && !t.value.trim()) t.value = t.dataset.pre; });
 $("ccancel").addEventListener("click", () => $("confirm").close());
 $("cform").addEventListener("submit", async e => {
   e.preventDefault();
+  if (!$("cinstr").value.trim()) { $("cinstr").value = ""; $("cinstr").reportValidity(); return; }
   $("cok").disabled = true;   // a second press would write a second record
   try { await api.resolve(current, $("cinstr").value.trim(), $("cunlock").checked, $("cmethod").value || null, $("ccoach").checked); $("confirm").close(); await (location.hash === "#roll" ? loadRoll() : loadToday()); }
   catch (err) { $("cok").disabled = false; $("cbody").textContent = "保存できませんでした：" + err.message; }
@@ -1182,7 +1185,8 @@ async function allRows(table, cols, filter = q => q) {
   for (;;) {
     const { data, error } = await filter(sb.from(table).select(cols)).order("id").range(out.length, out.length + 999);
     if (error) throw error;
-    out.push(...data); if (data.length < 1000) return out;
+    if (!data.length) return out;   // an empty page is the end; a short one may only mean a lower server limit
+    out.push(...data);
   }
 }
 const demoSites = async () => { const l = await api.sites(); return Promise.all(l.map(s => api.site(s.id))); };
@@ -1246,13 +1250,13 @@ async function loadHours() {
   const m = $("hmonth").value;
   try { hrs = await api.hours(m); } catch { hrs = []; $("hnote").textContent = "勤務時間を読み込めませんでした。"; $("htable").tBodies[0].innerHTML = ""; $("hcsv").disabled = true; return; }
   if ($("hmonth").value !== m) return;   // another month was picked meanwhile
-  hrs = hrs.filter(h => h.days > 0); $("hcsv").disabled = !hrs.length;
+  hrs = hrs.filter(h => h.days > 0 || h.days_left_out > 0); $("hcsv").disabled = !hrs.length;
   // Until 0030 has run, the server counts the lunch break as work: show only the plain span then, no overtime.
   const br = hrs.every(h => h.break_h != null), c = [...$("htable").tHead.rows[0].cells];
   c.slice(3).forEach(x => { x.hidden = !br; });
   $("hnote").textContent = `アルコールチェック・運転・訪問の記録から計算した目安です。給与の計算には使えません。拘束時間は、その日の最初の記録から最後の記録までです。${br ? "休憩は法律の最低限（6時間超で45分、8時間超で1時間）を引いています。週40時間超と休日の労働は別に数えていません。" : "休憩を含みます。"}`;
   const H = v => `${(+v).toFixed(1)}<small>時間</small>`;
-  $("htable").tBodies[0].innerHTML = hrs.map(h => `<tr><td><b>${esc(h.name)}</b></td><td class="num">${h.days}<small>日</small></td><td class="num">${H(h.span_h ?? h.work_h)}</td>${br ? `<td class="num">${H(h.break_h)}</td><td class="num">${H(h.work_h)}</td><td class="num${h.over_h >= 36 ? " wa" : ""}">${H(h.over_h)}</td><td class="num${h.over_year_h >= 360 ? " wa" : ""}">${H(h.over_year_h)}</td><td>${h.warn ? `<span class="pill">${esc(h.warn.replace("（目安）", ""))}</span>` : ""}</td>` : ""}</tr>`).join("")
+  $("htable").tBodies[0].innerHTML = hrs.map(h => `<tr><td><b>${esc(h.name)}</b></td><td class="num">${h.days}<small>日</small></td><td class="num">${H(h.span_h ?? h.work_h)}</td>${br ? `<td class="num">${H(h.break_h)}</td><td class="num">${H(h.work_h)}</td><td class="num${h.over_h >= 36 ? " wa" : ""}">${H(h.over_h)}</td><td class="num${h.over_year_h >= 360 ? " wa" : ""}">${H(h.over_year_h)}</td><td class="wrap">${h.warn ? `<span class="pill">${esc(h.warn.replace("（目安）", ""))}</span>` : ""}${h.days_left_out ? `<small class="mut">記録の終わりが不明な日：${h.days_left_out}日（計算に入れていません）</small>` : ""}</td>` : ""}</tr>`).join("")
     || `<tr><td colspan="8"><p class="empty">この月の記録はありません。</p></td></tr>`;
   labelCells($("htable"));
 }
@@ -1260,8 +1264,8 @@ $("hmonth").addEventListener("change", loadHours);
 const toCsv = rows => rows.map(r => r.map(csvCell).join(",")).join("\n");
 $("hcsv").addEventListener("click", () => {
   const br = hrs.every(h => h.break_h != null);
-  saveCsv(toCsv([["氏名", "勤務日数", "拘束時間(時間)", ...(br ? ["休憩の目安(時間)", "労働時間の目安(時間)", "8時間超の合計(時間)", "今年の累計(時間)", "注意"] : [])],
-    ...hrs.map(h => [h.name, h.days, h.span_h ?? h.work_h, ...(br ? [h.break_h, h.work_h, h.over_h, h.over_year_h, h.warn] : [])])]), `work-hours_${$("hmonth").value}.csv`);
+  saveCsv(toCsv([["氏名", "勤務日数", "拘束時間(時間)", ...(br ? ["休憩の目安(時間)", "労働時間の目安(時間)", "8時間超の合計(時間)", "1月からの累計(時間)", "注意", "計算に入れていない日数"] : [])],
+    ...hrs.map(h => [h.name, h.days, h.span_h ?? h.work_h, ...(br ? [h.break_h, h.work_h, h.over_h, h.over_year_h, h.warn, h.days_left_out ?? 0] : [])])]), `work-hours_${$("hmonth").value}.csv`);
 });
 // データの書き出し: 車両 and 顧客 use the importer's own headings, so the file can be edited in Excel and loaded back.
 // position comes from the API as GeoJSON or as PostGIS hex (byte order, type, SRID, x, y).
@@ -1537,12 +1541,19 @@ else {
     const bad = [];
     rows = t.slice(1).map((r, n) => { const o = { row: n + 2 }; for (const k in idx) o[k] = (r[idx[k]] || "").trim().replace(/^'(?=[=+\-@])/, "");   // the guard csvCell adds
       for (const k of cfgI.dates) if (o[k] !== undefined) { const d = date(o[k]); if (d === null) { bad.push(`${n + 2}行目の${cfgI.cols[k][0]}「${o[k]}」`); o[k] = ""; } else o[k] = d; }
-      if (o.lat) { o.lat = Number(o.lat); o.lng = Number(o.lng); if (!isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      if (o.lat) { o.lat = Number(o.lat); o.lng = Number(o.lng); if (!o.lng || !isFinite(o.lat) || !isFinite(o.lng)) { delete o.lat; delete o.lng; } }
+      else { delete o.lat; delete o.lng; }   // empty cells: look the address up
       const cap = { name: 100, address: 200, note: 500 }; for (const k in cap) if (o[k]) o[k] = o[k].slice(0, cap[k]);
       if (o.months) { const m = parseInt(o.months, 10); o.months = m >= 1 ? String(Math.min(m, 24)) : ""; }
       return o; }).filter(o => o.name);
     let lost = [];
     if (mode === "sites") {
+      // Our own export carries the map position. If only the address was corrected, the old position no longer fits it: look it up again.
+      if (rows.some(o => o.lat != null && o.code)) {
+        const saved = new Map((await api.locations().catch(() => [])).filter(l => l.external_id).map(l => [l.external_id, l]));
+        rows.forEach(o => { const l = saved.get(o.code); if (!l || o.lat == null || !o.address || o.address === l.address) return;
+          const [x, y] = lonLat(l.position); if (Math.abs(x - o.lng) < 1e-5 && Math.abs(y - o.lat) < 1e-5) { delete o.lat; delete o.lng; o.moved = true; } });
+      }
       const need = [...new Set(rows.filter(o => o.lat == null && o.address).map(o => o.address))];
       if (need.length && !demo) {
         el("immsg").textContent = `住所から地図上の位置を調べています… 0 / ${need.length}`;
@@ -1559,6 +1570,7 @@ else {
       ${rows.length > 5 ? `<p class="mut">ほか${rows.length - 5}行</p>` : ""}
       ${lost.length ? `<p class="wa">住所から位置が見つからなかった${lost.length}行は取り込みません：${lost.slice(0, 3).map(o => esc(o.name)).join("、")}${lost.length > 3 ? " ほか" : ""}。住所を直すか「緯度」「経度」の列を足してください。</p>` : ""}
       ${rows.some(o => o.rough) ? `<p class="mut">${new Set(rows.filter(o => o.rough).map(o => o.name)).size}か所は番地まで見つからず、位置は町名までです（${esc(rows.find(o => o.rough).name)} など）。到着の記録がずれるときは、取り込んだあとに位置を直してください。</p>` : ""}
+      ${rows.some(o => o.moved) ? `<p class="mut">住所が変わった${new Set(rows.filter(o => o.moved).map(o => o.code)).size}か所は、新しい住所から位置を調べ直しました。</p>` : ""}
       ${bad.length ? `<p class="wa">読めない日付は空欄にします：${esc(bad.slice(0, 3).join("、"))}${bad.length > 3 ? " ほか" : ""}</p>` : ""}`);
     el("imgo").disabled = !rows.length;
   };
@@ -1586,7 +1598,7 @@ else {
         return tot; })();
       const sk = r.skipped || [];
       el("immsg").textContent = `${mode === "sites" ? `新しい現場 ${r.new}か所・更新 ${r.updated}か所・機器 ${r.equipment}台` : `新しい車両 ${r.new}台・更新 ${r.updated}台`}を取り込みました。${demo ? "（体験モードでは保存されません）" : ""}${sk.length ? `　取り込めなかった行 ${sk.length}行：${sk.slice(0, 3).map(x => `${x.row}行目（${x.reason}）`).join("、")}${sk.length > 3 ? " ほか" : ""}` : ""}`;
-      rows = []; siteList = []; if (!demo) route();
+      rows = []; siteList = []; eqText.clear(); if (!demo) route();
     } catch (err) {
       el("immsg").textContent = err.partial ? `途中まで取り込みました（${err.message}）。同じファイルをもう一度選ぶと、続きから取り込めます（取り込み済みの行は上書きされるだけです）。` : "取り込めませんでした：" + err.message;
       el("imgo").disabled = false; }

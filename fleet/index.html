@@ -199,7 +199,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <button class="btn">追加</button>
   </form>
   <details class="more" id="hbox"><summary id="hsum">休日</summary><div class="list" id="hlist"></div></details>
-   <div class="title sec"><div><h2>データの書き出し</h2><details class="tip"><summary aria-label="説明"></summary><p>登録したデータは、いつでも会社の手元に保存できます。車両と顧客のCSVは、「CSVから取り込む」と同じ見出しなので、Excelで直してそのまま取り込めます。酒気帯び確認記録簿のCSVは「記録簿」にあります。</p></details></div></div>
+   <div class="title sec"><div><h2>データの書き出し</h2><details class="tip"><summary aria-label="説明"></summary><p>車両・顧客・作業・指導記録をCSVで保存できます。車両と顧客のCSVは「CSVから取り込む」でそのまま読み込めるので、新しい現場・車両の追加や、住所・期限の更新に使えます（現場の住所を直すときは、顧客コードが必要です）。機器の修正と項目の削除はできません。酒気帯び確認記録簿のCSVは「記録簿」にあります。</p></details></div></div>
   <div class="card list" id="exports">
    <div><div><b>車両</b><p>車両名、ナンバー、車検・点検・保険の期限</p></div><button class="btn ghost" type="button" data-exp="vehicles">CSVを保存</button></div>
    <div><div><b>顧客と機器</b><p>現場、住所、連絡先、機器の型式・製造番号・設置日</p></div><button class="btn ghost" type="button" data-exp="sites">CSVを保存</button></div>
@@ -249,7 +249,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <div class="card" id="hourscard">
    <div class="ch"><h2>勤務時間の目安</h2><span class="row"><label class="inl"><span class="vh">月</span><select id="hmonth"></select></label><button class="btn ghost sm" type="button" id="hcsv">CSV</button></span></div>
    <p class="mut cap" id="hnote"></p>
-   <div class="scroll"><table id="htable" class="stack"><thead><tr><th>氏名</th><th class="num">勤務日</th><th class="num">拘束時間</th><th class="num">休憩（目安）</th><th class="num">労働時間</th><th class="num">8時間超の合計</th><th class="num">今年の累計</th><th>注意</th></tr></thead><tbody></tbody></table></div>
+   <div class="scroll"><table id="htable" class="stack"><thead><tr><th>氏名</th><th class="num">勤務日</th><th class="num">拘束時間</th><th class="num">休憩（目安）</th><th class="num">労働時間</th><th class="num">8時間超の合計</th><th class="num">1月からの累計</th><th>注意</th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
@@ -347,7 +347,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <label>あなたの確認の方法<select id="cmethod"><option value="" disabled selected>選んでください</option><option value="in_person">対面</option><option value="remote_video">ビデオ通話</option><option value="remote_phone">電話</option></select></label>
   <p class="mut" id="clate" hidden></p>
   <label class="chk"><input type="checkbox" id="cunlock"> 車両のロックを解除</label>
-  <label class="chk" hidden><input type="checkbox" id="ccoach"> 安全運転の指導記録にも残す</label>
+  <label class="chk" hidden><input type="checkbox" id="ccoach"> 本人に指導した（指導記録に残す）</label>
   <div class="row end"><button value="cancel" class="btn ghost" type="button" id="ccancel">キャンセル</button><button class="btn" value="ok" id="cok">記録する</button></div>
  </form>
 </dialog>
@@ -403,8 +403,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=32"></script>
+<script src="demo/demo-mode.js?v=33"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>
