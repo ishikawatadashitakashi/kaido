@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=48" rel="stylesheet">
+<link href="style.css?v=49" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -354,6 +354,37 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </form>
 </dialog>
 
+<dialog id="rpdlg" class="wide" aria-labelledby="rptitle">
+ <div class="ch"><h2 id="rptitle">日報の確認</h2><button class="btn ghost sm" type="button" data-close>閉じる</button></div>
+ <h3 class="railh rowh"><span>確認待ち　<small class="mut" id="rpwn"></small></span><button class="btn sm" type="button" id="rpall" hidden></button></h3>
+ <div class="scroll" id="rpwait"></div>
+ <h3 class="railh"><span>未提出（過去14日）　<small class="mut" id="rpmn"></small></span></h3>
+ <div class="scroll" id="rpmiss"></div>
+ <p id="rpmsg" class="mut" role="status"></p>
+</dialog>
+<dialog id="sedlg" aria-labelledby="setitle"><form id="seform">
+ <h2 id="setitle">現場を編集</h2>
+ <label>現場名<input id="sename" maxlength="100" required></label>
+ <label>顧客コード<input id="secode" maxlength="50"></label>
+ <label>種類<input id="sekind" list="sekinds" maxlength="30" placeholder="飲食店"><datalist id="sekinds"></datalist></label>
+ <label>お客様名<input id="secust" maxlength="100"></label>
+ <label>住所<input id="seaddr" maxlength="200"></label>
+ <label>電話<input id="sephone" type="tel" maxlength="30"></label>
+ <label>営業時間<input id="sehours" maxlength="100"></label>
+ <label>現場メモ<textarea id="senote" rows="2" maxlength="500" placeholder="裏口から入る・駐車は2番"></textarea></label>
+ <label>点検の間隔（か月）<input id="semonths" type="number" min="1" max="24" required></label>
+ <p id="seerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">保存</button></div>
+</form></dialog>
+<dialog id="eqdlg" aria-labelledby="eqtitle"><form id="eqform">
+ <h2 id="eqtitle">機器を追加</h2>
+ <label>機器<input id="eqkind" maxlength="50" placeholder="製氷機" required></label>
+ <label>型式<input id="eqmodel" maxlength="50"></label>
+ <label>製造番号<input id="eqserial" maxlength="50"></label>
+ <label>設置日<input id="eqinst" type="date"></label>
+ <p id="eqerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="eqsave">追加</button></div>
+</form></dialog>
 <dialog id="fix">
  <form method="dialog" id="fform">
   <h2>記録の訂正</h2>
@@ -405,8 +436,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=33"></script>
+<script src="demo/demo-mode.js?v=35"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=64"></script>
+<script src="app.js?v=65"></script>
 </body>
 </html>

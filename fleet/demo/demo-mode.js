@@ -86,6 +86,15 @@
         if (e) return { data: { ...e, jobs: s.rpc[q].visits.filter(v => v.equipment === e.kind && ["done", "parts"].includes(v.status)).map(v => ({ at: v.finished_at || v.at, kind_ja: v.kind_ja, title: v.title, status: v.status, note: v.note, parts: v.parts, driver: v.driver })) }, error: null }; }
       return { data: null, error: NO };
     }
+    // Cycle 2: 日報の確認 (two waiting and one missing, kept until the page reloads)
+    if (name === "report_inbox" || name === "approve_reports") {
+      const I = s.inbox ||= (() => { const vs = s.tables.vehicles, ds = s.tables.members.filter(m => m.role === "driver"), row = (i, o) => ({ driver_id: ds[i].user_id, driver: ds[i].display_name, vehicle_id: vs[i].id, vehicle: vs[i].name, ink: vs[i].ink, ...o });
+        return [row(2, { status: "waiting", report_id: "r1", day: "2026-12-17", out_at: "2026-12-16T23:12:00Z", back_at: "2026-12-17T08:41:00Z", distance_m: 48200, stop_count: 5, note: "左後ろのタイヤが減っています。次の点検で交換をお願いします。", odometer_km: 48213, prev_odometer_km: 48165, submitted_at: "2026-12-17T08:55:00Z" }),
+          row(4, { status: "waiting", report_id: "r2", day: "2026-12-17", out_at: "2026-12-16T23:20:00Z", back_at: "2026-12-17T09:02:00Z", distance_m: 36900, stop_count: 4, note: null, odometer_km: 61540, prev_odometer_km: 61503, submitted_at: "2026-12-17T09:10:00Z" }),
+          row(5, { status: "missing", report_id: null, day: "2026-12-16", out_at: "2026-12-15T23:15:00Z", back_at: "2026-12-16T08:30:00Z", distance_m: 41700 })]; })();
+      if (name === "report_inbox") return { data: clone(I), error: null };
+      const n = I.filter(r => args.p_ids.includes(r.report_id)).length; s.inbox = I.filter(r => !args.p_ids.includes(r.report_id)); return { data: n, error: null };
+    }
     if (name === "share_job") return { data: "demo", error: null };
     if (name === "driver_day_status") return { data: [], error: null };
     if (name === "instruction_list") return { data: clone(s.instr ||= [{ id: "i1", body: "本日は路面凍結のおそれがあります。橋の上と日陰は速度を落としてください。", created_at: "2026-12-17T22:45:00Z", created_name: "佐藤 一郎", total: 12, acked: 10, acks: [], waiting: [{ user_id: "a", name: "中村 亮" }, { user_id: "b", name: "山田 陽介" }] }]), error: null };

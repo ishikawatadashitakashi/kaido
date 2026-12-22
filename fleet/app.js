@@ -64,6 +64,15 @@ const api0 = {
   async board() { const { data, error } = await sb.rpc("day_board", { p_day: day }); if (error) throw error; return (data || []).sort(byVan); },
   async depot() { if (!live) return D.depot; const { data } = await sb.rpc("my_depot"); return Array.isArray(data) ? data : D.depot; },
   async approve(id) { if (!live) return; const { error } = await sb.rpc("approve_report", { report_id: id }); if (error) throw error; },
+  // Null when the server doesn't have it yet (0034 not run): 今日 then simply shows no 日報 row.
+  async reportInbox() { if (!live) return null; const { data, error } = await sb.rpc("report_inbox", { p_days: 14 }); if (error) throw error; return data || []; },
+  async approveMany(ids) { const { data, error } = await sb.rpc("approve_reports", { p_ids: ids }); if (error) throw error; return data; },
+  async siteRow(id) { const { data, error } = await sb.from("locations").select("id, name, external_id, kind, customer, address, phone, open_hours, access_note, inspect_months").eq("id", id).single(); if (error) throw error; return data; },
+  async saveSite(id, v) { const { data, error } = await sb.from("locations").update(v).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("保存できませんでした。"); },
+  async saveEquipment(id, v) {
+    if (id) { const { data, error } = await sb.from("equipment").update(v).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("保存できませんでした。"); return; }
+    const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single();
+    const { error } = await sb.from("equipment").insert({ ...v, company_id: me.company_id }); if (error) throw error; },
   async stats(from, to) { if (!live) return []; const { data, error } = await sb.rpc("van_stats", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async alerts() { if (!live) return D.alerts.filter(a => !a.done); const { data, error } = await sb.from("alerts").select("*").is("resolved_at", null).order("created_at", { ascending: false }); if (error) throw error; return data || []; },
   async tracks() {
@@ -127,7 +136,11 @@ const api0 = {
     if (CHECKISH.has(alert.kind)) { const { error } = await sb.rpc("confirm_check", { check_id: alert.ref_id, instruction_text: note, p_method: method, unlock }); if (error) throw error; }
     else {
       // coach_alert writes the 指導記録 (once per alert), closes the alert and puts the note on the speeding event.
-      if (coach) { const { error } = await sb.rpc("coach_alert", { p_alert: alert.id, p_note: note }); if (error) throw error; return; }
+      if (coach) { const { data: tid, error } = await sb.rpc("coach_alert", { p_alert: alert.id, p_note: note }); if (error) throw error;
+        // Someone else coached on this alert first: their record was kept, so say that this note was not saved.
+        const { data: all } = await sb.rpc("training_list"), had = (all || []).find(t => t.id === tid);
+        if (had && (had.note || "").trim() !== note) throw new Error(`すでに${had.created_name ? had.created_name + "さんの" : ""}指導記録があります。`);
+        return; }
       const { error } = await sb.rpc("resolve_alert", { alert_id: alert.id, note }); if (error) throw error; }
   }
 };
@@ -316,15 +329,19 @@ function strip(b) {
   const tk = (iso, bad) => iso ? `<i class="tk${bad ? " bad" : ""}" style="left:calc(${pos(iso)}% - 1px)"></i>` : "";
   return `<span class="strip" title="運転前 ${hm(b.pre_at)}・運転後 ${hm(b.post_at)}">${run}${tk(b.pre_at, b.pre_alcohol > 0)}${tk(b.post_at, b.post_alcohol > 0)}${isToday() ? `<i class="now" style="left:${pos(new Date().toISOString())}%"></i>` : ""}</span>`;
 }
+let inbox = null, allAlerts = false;   // 日報 to confirm or chase, any day; the whole alert list or the first few
 function renderToday() {
   const working = board.filter(b => !b.rest), n = working.length, checked = working.filter(b => b.pre_at).length, resting = board.length - n;
-  const needs = alerts.filter(a => a.kind !== "due_date"), dues = dueList();
+  const dues = dueList();
+  // Alcohol first, then the newest: an alert from last month must not hide this morning's.
+  const needs = alerts.filter(a => a.kind !== "due_date").sort((a, b) => (b.kind === "alcohol") - (a.kind === "alcohol") || (a.created_at < b.created_at ? 1 : -1));
+  const repW = (inbox || []).filter(r => r.status === "waiting").length, repM = (inbox || []).length - repW;
   const km = board.reduce((s, b) => s + (b.distance_m_today || 0), 0) / 1000, driving = board.filter(b => b.distance_m_today > 0).length;
   const kp = (ja, en, val, unit, cap, warn) => `<div class="${warn ? "w" : ""}"><dl><dt>${ja}</dt><dd>${val}${unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   const jOpenN = todayJobs.filter(j => j.status === "open").length;
   $("kpis").innerHTML =
     kp("運転前チェック", "", `${checked}`, `/ ${n}台`, board.length ? `未実施 ${n - checked}台${resting ? `・休み ${resting}台` : ""}` : "車両なし", n && checked < n && isToday()) +
-    kp("要確認", "", `${needs.length + rollN + jOpenN}`, "件", [jOpenN && `未手配 ${jOpenN}件`, rollN && `点呼 ${rollN}件`, needs.length && `アラート ${needs.length}件`].filter(Boolean).join("・") || "アルコール・点検・速度・手配", needs.length + rollN + jOpenN > 0) +
+    kp("要確認", "", `${needs.length + rollN + jOpenN + repW}`, "件", [jOpenN && `未手配 ${jOpenN}件`, rollN && `点呼 ${rollN}件`, repW && `日報 ${repW}件`, needs.length && `アラート ${needs.length}件`].filter(Boolean).join("・") || "アルコール・点検・速度・手配", needs.length + rollN + jOpenN + repW > 0) +
     kp("走行距離", "", km.toFixed(1), "km", `${board.length}台中 ${driving}台が稼働`) +
     kp("期限が近い", "", `${dues.length}`, "件", "30日以内・車検・点検・保険・検知器", dues.length > 0);
   // The one finding, under the title
@@ -342,13 +359,15 @@ function renderToday() {
     : !n ? "本日は全車両が休みです。"
     : `本日のチェックはすべて異常ありません。${resting ? `休み ${resting}台。` : ""}`;
   const rollRow = rollN ? `<div><div><b>点呼の確認待ち ${rollN}件</b><p>運転前・運転後のアルコールチェックに、安全運転管理者の確認が必要です。</p></div><a class="btn" href="#roll">確認する</a></div>` : "";
+  const repRow = inbox?.length ? `<div><div><b>${[repW && `日報の確認待ち ${repW}件`, repM && `未提出 ${repM}件`].filter(Boolean).join("・")}</b><p>${repW ? "過去の日の分もまとめて確認できます。" : "走行の記録があるのに、日報が提出されていません（過去14日）。"}</p></div><button class="btn${repW ? "" : " ghost"}" type="button" data-inbox>${repW ? "確認する" : "見る"}</button></div>` : "";
   // Service: visits with no van, and visits about to miss their window
   const jOpen = todayJobs.filter(j => j.status === "open"), jt = jobTrouble(todayJobs), jRisk = [...jt.over, ...jt.risk];
   const em = jOpen.find(j => j.kind === "emergency");
   const jobRow = (jOpen.length ? `<div><div><b>${em ? `緊急修理が未手配：${esc(em.site)}` : `手配が必要な作業 ${jOpen.length}件`}</b><p>${em ? `${hm(em.created_at)} 受付・${esc(em.title)}${jOpen.length > 1 ? `・ほか${jOpen.length - 1}件` : ""}` : jOpen.slice(0, 2).map(j => esc(j.site)).join("、")}</p></div><a class="btn" href="#jobs">手配する</a></div>` : "")
     + (jRisk.length ? `<div><div><b>${lateText(jt)}</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
-  $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
-    : alertsBad ? `<p class="empty">アラートを読み込めませんでした。ページを再読み込みしてください。</p>` : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
+  const top = allAlerts ? needs : needs.slice(0, 6);
+  $("alerts").innerHTML = jobRow + rollRow + repRow + (needs.length ? top.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${localDay(new Date(a.created_at)) === localDay() ? "" : `${md(localDay(new Date(a.created_at)))}　`}${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("") + (needs.length > top.length ? `<div><p class="mut">ほか${needs.length - top.length}件のアラート</p><button class="btn ghost sm" type="button" data-allalerts>すべて表示</button></div>` : "")
+    : alertsBad ? `<p class="empty">アラートを読み込めませんでした。ページを再読み込みしてください。</p>` : rollN || jobRow || repRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : d.href === "#records" ? "記録簿" : "車両"}で開く">›</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
@@ -386,6 +405,8 @@ function openConfirm(c, instr) {
   $("confirm").showModal();
 }
 $("alerts").addEventListener("click", e => {
+  if (e.target.closest("[data-allalerts]")) { allAlerts = true; renderToday(); return; }
+  if (e.target.closest("[data-inbox]")) { openInbox(); return; }
   const b = e.target.closest("button[data-i]"); if (!b) return;
   const a = alerts[+b.dataset.i];
   openConfirm(a, a.kind === "alcohol" ? "本日の運転禁止。帰宅を指示。" : "確認済み。");
@@ -402,6 +423,42 @@ $("cform").addEventListener("submit", async e => {
   catch (err) { $("cok").disabled = false; $("cbody").textContent = "保存できませんでした：" + err.message; }
 });
 
+// ---------- 日報の確認: every report still waiting, and the days nobody sent one ----------
+const kmOf = m => (m / 1000).toLocaleString("ja-JP", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const askText = r => `${md(r.day)}の日報（${r.vehicle}）がまだ提出されていません。アプリの「日報」から提出してください。`;
+function openInbox() {
+  $("rpmsg").textContent = ""; drawInbox(); $("rpdlg").showModal();
+  // Already asked (here or by another manager): say so instead of asking the driver twice.
+  if (inbox.some(r => r.status === "missing")) api.instructions(14).then(is => {
+    for (const r of inbox) if (r.status === "missing") r.asked ||= is.some(i => i.body === askText(r) && [...(i.acks || []), ...(i.waiting || [])].some(u => u.user_id === r.driver_id));
+    drawInbox();
+  }, () => {});
+}
+function drawInbox() {
+  const w = (inbox || []).filter(r => r.status === "waiting"), m = (inbox || []).filter(r => r.status === "missing"), nd = r => new Date(r.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric", weekday: "short" });
+  const van = r => `<span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}`;
+  const odd = r => r.odometer_km != null && r.prev_odometer_km != null && +r.odometer_km < +r.prev_odometer_km;
+  $("rpwait").innerHTML = w.length ? `<table class="stack rp"><thead><tr><th>日付</th><th>ドライバー</th><th>車両</th><th>出発–帰着</th><th class="num">走行</th><th>メーター・メモ</th><th></th></tr></thead><tbody>${w.map(r => `<tr><td>${nd(r)}</td><td>${esc(r.driver || "—")}</td><td>${van(r)}</td><td>${r.out_at ? `${hm(r.out_at)}–${r.back_at ? hm(r.back_at) : ""}` : "—"}</td><td class="num">${r.distance_m == null ? "—" : `${kmOf(+r.distance_m)}<small> km</small>`}</td><td class="wrap">${r.odometer_km != null ? `${(+r.odometer_km).toLocaleString("ja-JP")} km${odd(r) ? ` <span class="pill" title="前回の日報は ${(+r.prev_odometer_km).toLocaleString("ja-JP")} km です">前回より少ない</span>` : ""}` : `<span class="mut">メーターなし</span>`}${r.note ? `<p class="mut">${esc(r.note)}</p>` : ""}</td><td><button class="btn ghost sm" type="button" data-ap="${esc(r.report_id)}" aria-label="${esc(`${nd(r)} ${r.driver || ""}の日報を確認する`)}">確認する</button></td></tr>`).join("")}</tbody></table>` : `<p class="empty">確認待ちの日報はありません。</p>`;
+  $("rpmiss").innerHTML = m.length ? `<table class="stack rp"><thead><tr><th>日付</th><th>ドライバー</th><th>車両</th><th class="num">走行</th><th></th></tr></thead><tbody>${m.map((r, i) => `<tr><td>${nd(r)}</td><td>${esc(r.driver || "—")}</td><td>${van(r)}</td><td class="num">${kmOf(+r.distance_m)}<small> km</small></td><td><button class="btn ghost sm" type="button" data-rm="${i}"${r.asked ? " disabled" : ""}>${r.asked ? "連絡しました" : "提出を依頼"}</button></td></tr>`).join("")}</tbody></table>` : `<p class="empty">過去14日の未提出はありません。</p>`;
+  for (const t of $("rpdlg").querySelectorAll("table")) labelCells(t);
+  $("rpwn").textContent = w.length ? `${w.length}件` : ""; $("rpmn").textContent = m.length ? `${m.length}件` : "";
+  $("rpall").hidden = w.length < 2; $("rpall").disabled = false; $("rpall").textContent = `${w.length}件をまとめて確認`;
+}
+async function approveInbox(ids, b) {
+  b.disabled = true; $("rpmsg").textContent = "";
+  try { const n = await api.approveMany(ids); { const was = inbox; inbox = (await api.reportInbox()).map(r => ({ ...r, asked: was.some(o => o.asked && o.day === r.day && o.driver_id === r.driver_id && o.vehicle_id === r.vehicle_id) })); } drawInbox(); $("rpmsg").textContent = `${n}件を確認済みにしました。`; refreshToday(); }
+  catch (err) { b.disabled = false; $("rpmsg").textContent = "保存できませんでした：" + err.message; }
+}
+$("rpall").addEventListener("click", e => approveInbox(inbox.filter(r => r.status === "waiting").map(r => r.report_id), e.currentTarget));
+$("rpwait").addEventListener("click", e => { const b = e.target.closest("button[data-ap]"); if (b) approveInbox([b.dataset.ap], b); });
+// A message to that one driver, in their app and as a notification. What it says is shown in 点呼 > 一斉指示, like any other.
+$("rpmiss").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-rm]"); if (!b) return; const r = inbox.filter(x => x.status === "missing")[+b.dataset.rm];
+  b.disabled = true; $("rpmsg").textContent = "";
+  try { await api.sendInstruction(askText(r), [r.driver_id]); r.asked = true; b.textContent = "連絡しました"; }
+  catch (err) { b.disabled = false; $("rpmsg").textContent = "送れませんでした：" + err.message; }
+});
+
 const dayLabel = () => { $("daytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); };
 function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; dayLabel(); sel = null; $("replay").hidden = true; cut = Infinity; refreshToday().then(() => setTimeout(fit, 50)); }
 $("day").addEventListener("change", e => e.target.value && setDay(e.target.value));
@@ -410,7 +467,7 @@ const shift = n => setDay(addDays(day, n));
 $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListener("click", () => shift(1));
 async function loadToday() {
   if (day > localDay()) { day = localDay(); $("day").value = day; dayLabel(); }   // 作業 can be on a coming day
-  [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts().then(x => { alertsBad = false; return x; }, () => { alertsBad = true; return []; }), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
+  [board, alerts, tracks, speed, vans, comp, todayJobs, inbox] = await Promise.all([api.board(), api.alerts().then(x => { alertsBad = false; return x; }, () => { alertsBad = true; return []; }), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => []), api.reportInbox().catch(() => null)]);
   vans = vans.filter(v => !v.retired_on);
   rollBadge();
   if (isToday()) jobBadge(todayJobs);
@@ -682,7 +739,7 @@ async function loadTeam() {
   const licCell = m => { const l = L.get(m.user_id); if (!l || m.active === false) return `<span class="mut">—</span>`;
     const d = l.expires_on ? new Date(l.expires_on + "T00:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric" }) : "";
     const tag = l.status === "expired" ? `<span class="pill">期限切れ</span>` : l.status === "soon" ? `<span class="pill">あと${l.days_left}日</span>` : l.status === "missing" ? `<span class="pill">未登録</span>` : "";
-    return `${l.class ? esc(l.class) + " " : ""}${d}${tag ? " " + tag : ""}${l.check_old ? `<small class="mut"> 確認から1年以上</small>` : ""}`; };
+    return `${l.class ? esc(l.class) + " " : ""}${d}${tag ? " " + tag : ""}${l.check_old && l.status !== "missing" ? `<small class="mut"> 確認から1年以上</small>` : ""}`; };
   const role = { driver: "ドライバー", manager: "管理者", admin: "管理者（オーナー）" };
   loadManagers(t);
   const myId = live ? (await sb.auth.getUser()).data.user?.id : null;
@@ -1188,13 +1245,14 @@ async function loadSites() {
 }
 async function showSite(id) {
   siteSel = id; document.querySelectorAll("#stable tr[data-s]").forEach(r => r.classList.toggle("sel", r.dataset.s === id));
-  const s = await api.site(id); if (!s) return;
+  const s = await api.site(id); if (!s || siteSel !== id) return;
+  siteNow = s;
   const old = e => e.installed_on && (new Date().getFullYear() - +e.installed_on.slice(0, 4)) >= 10;
-  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="row"><span class="mut">${esc(s.code || "")}</span><button class="btn ghost sm" data-print title="機器台帳と訪問の履歴を、お客様に渡せる1枚にして印刷します">印刷</button></span></div>
+  $("sdetail").innerHTML = `<div class="ch"><h2>${esc(s.name)}</h2><span class="row"><span class="mut">${esc(s.code || "")}</span><button class="btn ghost sm nop" type="button" data-sedit>編集</button><button class="btn ghost sm" data-print title="機器台帳と訪問の履歴を、お客様に渡せる1枚にして印刷します">印刷</button></span></div>
     <p class="ponly">${esc($("office").textContent)}　${new Date().toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "long", day: "numeric" })}現在</p>
     <dl class="jd"><dt>住所</dt><dd>${esc(s.address || "—")}</dd><dt>電話</dt><dd>${esc(s.phone || "—")}</dd><dt>営業時間</dt><dd>${esc(s.open_hours || "—")}</dd>${s.access_note ? `<dt class="nop">現場メモ</dt><dd class="nop">${esc(s.access_note)}</dd>` : ""}</dl>
-    <h3 class="railh">機器台帳</h3>
-    <table class="eq"><thead><tr><th>機器</th><th>設置</th><th>前回</th><th class="num">修理</th></tr></thead><tbody>${s.equipment.map(e => `<tr><td><button class="link" data-eq="${esc(e.id)}" aria-expanded="false">${esc(e.model || e.kind)}</button>${old(e) && e.repairs_90d >= 2 ? ` <span class="pill late">入れ替え提案</span>` : ""}<small class="mut" style="display:block">製造番号 ${esc(e.serial || "—")}</small></td><td class="${old(e) ? "wa" : ""}">${e.installed_on ? e.installed_on.slice(0, 7).replace("-", "年") + "月" : "—"}</td><td>${e.last ? md(localDay(new Date(e.last))) : "—"}</td><td class="num${e.repairs_90d >= 2 ? " wa" : ""}">${e.repairs_90d}</td></tr>`).join("")}</tbody></table>
+    <h3 class="railh rowh">機器台帳<button class="btn ghost sm nop" type="button" data-eqedit="">機器を追加</button></h3>
+    <table class="eq"><thead><tr><th>機器</th><th>設置</th><th>前回</th><th class="num">修理</th></tr></thead><tbody>${s.equipment.map(e => `<tr><td><button class="link" data-eq="${esc(e.id)}" aria-expanded="false">${esc(e.model || e.kind)}</button>${old(e) && e.repairs_90d >= 2 ? ` <span class="pill late">入れ替え提案</span>` : ""}<small class="mut" style="display:block">製造番号 ${esc(e.serial || "—")}</small></td><td class="${old(e) ? "wa" : ""}">${e.installed_on ? e.installed_on.slice(0, 7).replace("-", "年") + "月" : "—"}</td><td>${e.last ? md(localDay(new Date(e.last))) : "—"}</td><td class="num${e.repairs_90d >= 2 ? " wa" : ""}">${e.repairs_90d}</td></tr>`).join("") || `<tr><td colspan="4"><p class="mut">機器はまだ登録されていません。</p></td></tr>`}</tbody></table>
     <h3 class="railh">訪問の履歴　<small class="mut nop">GPSの到着・出発から自動記録</small></h3>
     <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late nop">枠の後</span>` : ""}
       <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} <span class="nop">${esc(v.driver || "")}</span><span class="pin2">${esc((v.driver || "").split(/[ 　]/)[0])}</span>` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<span class="nop"><br>${esc(v.note)}</span>` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
@@ -1209,9 +1267,54 @@ $("sdetail").addEventListener("click", async e => {
   const row = document.createElement("tr"); row.className = "eqh nop"; row.innerHTML = `<td colspan="4"><p class="mut">読み込んでいます…</p></td>`; tr.after(row);
   try {
     const h = await api.eqHistory(b.dataset.eq), js = h?.jobs || [];
-    row.firstChild.innerHTML = js.length ? `<ol class="visits">${js.map(j => `<li><span class="when">${j.at ? new Date(j.at).toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" }) : "—"}</span><div><b>${esc(j.kind_ja)}　${esc(j.title)}</b>${j.status === "parts" ? ` <span class="pill">部品待ち</span>` : ""}
-      <p>${[j.driver, j.note, j.parts && `部品：${j.parts}`].filter(Boolean).map(esc).join("・")}</p></div></li>`).join("")}</ol>` : `<p class="mut">この機器の作業はまだありません。</p>`;
+    row.firstChild.innerHTML = `<p><button class="btn ghost sm" type="button" data-eqedit="${esc(b.dataset.eq)}">機器を編集</button></p>` + (js.length ? `<ol class="visits">${js.map(j => `<li><span class="when">${j.at ? new Date(j.at).toLocaleDateString("ja-JP", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" }) : "—"}</span><div><b>${esc(j.kind_ja)}　${esc(j.title)}</b>${j.status === "parts" ? ` <span class="pill">部品待ち</span>` : ""}
+      <p>${[j.driver, j.note, j.parts && `部品：${j.parts}`].filter(Boolean).map(esc).join("・")}</p></div></li>`).join("")}</ol>` : `<p class="mut">この機器の作業はまだありません。</p>`);
   } catch (err) { row.firstChild.innerHTML = `<p class="mut">読み込めませんでした：${esc(err.message)}</p>`; }
+});
+// 現場と機器の編集. A new address is looked up again, because arrivals are recorded from the map position.
+let siteNow = null, eqNow = null;
+const nz = id => $(id).value.trim() || null;
+$("sdetail").addEventListener("click", async e => {
+  if (e.target.closest("[data-sedit]")) {
+    const id = siteNow.id; let l; try { l = await api.siteRow(id); } catch (err) { return alertErr(err); }
+    if (siteSel !== id) return;
+    $("seform").reset(); $("seerr").textContent = "";
+    for (const [f, k] of [["sename", "name"], ["secode", "external_id"], ["sekind", "kind"], ["secust", "customer"], ["seaddr", "address"], ["sephone", "phone"], ["sehours", "open_hours"], ["senote", "access_note"], ["semonths", "inspect_months"]]) $(f).value = l[k] ?? "";
+    $("seform").dataset.id = id; $("seform").dataset.addr = l.address || ""; $("sekinds").innerHTML = [...new Set(siteList.map(s => s.kind).filter(Boolean))].map(k => `<option value="${esc(k)}">`).join("");
+    $("sedlg").showModal(); return;
+  }
+  const b = e.target.closest("[data-eqedit]"); if (!b) return;
+  eqNow = siteNow.equipment.find(x => x.id === b.dataset.eqedit) || null;
+  $("eqform").reset(); $("eqerr").textContent = ""; $("eqtitle").textContent = eqNow ? "機器を編集" : "機器を追加"; $("eqsave").textContent = eqNow ? "保存" : "追加"; $("eqform").dataset.site = siteNow.id;
+  if (eqNow) { $("eqkind").value = eqNow.kind || ""; $("eqmodel").value = eqNow.model || ""; $("eqserial").value = eqNow.serial || ""; $("eqinst").value = eqNow.installed_on || ""; }
+  jdates(); $("eqdlg").showModal();
+});
+$("seform").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target, b = e.submitter, id = f.dataset.id, addr = nz("seaddr"), v = { name: nz("sename"), external_id: nz("secode"), kind: nz("sekind") || "その他", customer: nz("secust"), address: addr, phone: nz("sephone"), open_hours: nz("sehours"), access_note: nz("senote"), inspect_months: +$("semonths").value || 3 };
+  if (!v.name) { $("sename").value = ""; $("sename").reportValidity(); return; }
+  const same = siteList.find(s => s.id !== id && v.external_id && s.code === v.external_id);
+  if (same) { $("seerr").textContent = `顧客コード ${v.external_id} は「${same.name}」で使われています。`; return; }
+  b.disabled = true; $("seerr").textContent = "";
+  try {
+    let note = "";
+    if (addr && addr !== f.dataset.addr && !demo) {
+      $("seerr").textContent = "住所から地図上の位置を調べています…";
+      const g = await gsi(addr).catch(() => null);
+      // Not found: keep nothing half-changed. The manager fixes the address or saves it knowing the pin stays.
+      if (!g && f.dataset.miss !== addr) { f.dataset.miss = addr; $("seerr").textContent = "この住所の位置が見つかりませんでした。住所を直すか、もう一度「保存」を押すと、地図上の位置は元のまま住所だけ保存します。"; return; }
+      if (g) { v.position = `SRID=4326;POINT(${g.at[0]} ${g.at[1]})`; if (g.rough) note = "番地まで見つからなかったため、地図上の位置は町名までです。"; }
+    }
+    await api.saveSite(id, v); $("sedlg").close(); await loadSites();
+    if (note) $("sfinding").textContent = `${v.name}を保存しました。${note}`;
+  } catch (err) { $("seerr").textContent = "保存できませんでした：" + err.message; } finally { b.disabled = false; }
+});
+$("eqform").addEventListener("submit", async e => {
+  e.preventDefault(); const b = e.submitter, v = { kind: nz("eqkind"), model: nz("eqmodel"), serial: nz("eqserial"), installed_on: $("eqinst").value || null };
+  if (!v.kind) { $("eqkind").value = ""; $("eqkind").reportValidity(); return; }
+  if (v.serial && siteNow.equipment.some(x => x.id !== eqNow?.id && x.serial === v.serial)) { $("eqerr").textContent = "同じ製造番号の機器が、この現場にもうあります。"; return; }
+  b.disabled = true; $("eqerr").textContent = "";
+  try { await api.saveEquipment(eqNow?.id, eqNow ? v : { ...v, location_id: e.target.dataset.site }); $("eqdlg").close(); eqText.clear(); await loadSites(); }
+  catch (err) { $("eqerr").textContent = "保存できませんでした：" + err.message; } finally { b.disabled = false; }
 });
 // 現場の印刷: only this card goes on paper (機器台帳 + 訪問の履歴), for the customer's own file.
 $("sdetail").addEventListener("click", e => { if (!e.target.closest("[data-print]")) return; document.body.classList.add("psite"); print(); });
@@ -1307,6 +1410,11 @@ $("hcsv").addEventListener("click", () => {
 });
 // データの書き出し: 車両 and 顧客 use the importer's own headings, so the file can be edited in Excel and loaded back.
 // position comes from the API as GeoJSON or as PostGIS hex (byte order, type, SRID, x, y).
+// The public address service (国土地理院). Only the address is sent. A hit whose title stops before the house number is marked rough (町名まで).
+async function gsi(a) {
+  const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); if (!r.ok) throw new Error("住所の検索に失敗しました"); const j = await r.json();
+  return j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[0-9０-９一二三四五六七八九十]+丁目/, "")) } : null;
+}
 function lonLat(p) {
   if (p?.coordinates) return p.coordinates;
   if (typeof p !== "string" || !/^[0-9a-f]{42,}$/i.test(p)) return ["", ""];
@@ -1548,10 +1656,8 @@ else {
   async function geocode(list, done) {
     let n = 0; busy = true; list = list.filter(a => !(a in cache));
     // One request at a time, about 10 a second, to be polite to the free public service. Only the address is sent.
-    // A hit whose title stops before the house number is marked rough (町名まで).
     for (const a of list) {
-      try { const r = await fetch("https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + encodeURIComponent(a)); const j = await r.json();
-        cache[a] = j && j[0] ? { at: j[0].geometry.coordinates, rough: !/\d/.test(String(j[0].properties?.title || "").replace(/^.*?[都道府県]/, "").replace(/[0-9０-９一二三四五六七八九十]+丁目/, "")) } : null; } catch { /* not cached: tried again next time */ }
+      try { cache[a] = await gsi(a); } catch { /* not cached: tried again next time */ }
       done(++n, list.length); await new Promise(r => setTimeout(r, 100));
     }
     busy = false;

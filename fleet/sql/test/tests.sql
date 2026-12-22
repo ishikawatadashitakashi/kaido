@@ -543,6 +543,33 @@ reset role;
 select raise_due_date_alerts() is not null;
 select pg_temp.ok('van retired: no due alert', not exists (select 1 from alerts where vehicle_id = :'van33'));
 
+-- ================= 0034: 日報 inbox =================
+select (now() at time zone 'Asia/Tokyo')::date as today \gset
+set fleet.seeding = 'on';
+insert into drives (company_id, vehicle_id, driver_id, client_id, started_at, ended_at, distance_m)
+select :'coa', :'vana', :B, gen_random_uuid(), ((:'today'::date - i)::timestamp + interval '9 hours') at time zone 'Asia/Tokyo', ((:'today'::date - i)::timestamp + interval '10 hours') at time zone 'Asia/Tokyo', case when i = 5 then 100 else 12000 end
+from unnest(array[0, 2, 3, 5, 40]) i;
+insert into daily_reports (company_id, vehicle_id, driver_id, day, submitted_at, odometer_end_km, distance_m) values
+  (:'coa', :'vana', :B, :'today'::date - 2, now(), 900, 12000), (:'coa', :'vana', :B, :'today'::date - 6, now(), 1000, 5000), (:'coa', :'vana', :B, :'today'::date - 30, now(), 800, 5000);
+set fleet.seeding = 'off';
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('inbox: a sent report is waiting, even a month old', (select count(*) from report_inbox(14) where status = 'waiting' and day in (:'today'::date - 2, :'today'::date - 6, :'today'::date - 30)) = 3);
+select pg_temp.ok('inbox: a driven day without a report is missing', exists (select 1 from report_inbox(14) where status = 'missing' and day = :'today'::date - 3 and driver_id = :B and distance_m >= 12000));
+select pg_temp.ok('inbox: today, 100 m and 40 days ago are not chased', not exists (select 1 from report_inbox(14) where status = 'missing' and day in (:'today'::date, :'today'::date - 5, :'today'::date - 40)));
+select pg_temp.ok('inbox: the odometer before is the last one sent', (select prev_odometer_km from report_inbox(14) where status = 'waiting' and day = :'today'::date - 2) = 1000);
+select array_agg(report_id) as wait34 from report_inbox(14) where status = 'waiting' \gset
+select pg_temp.as_user(:C);
+select pg_temp.ok('inbox: company C sees none of A', not exists (select 1 from report_inbox(62) where driver_id = :B));
+select pg_temp.ok('inbox: company C confirms none of A', approve_reports(:'wait34') = 0);
+select pg_temp.as_user(:B);
+select pg_temp.ok('inbox: a driver cannot read or confirm', pg_temp.fails('select report_inbox(14)') and pg_temp.fails(format('select approve_reports(%L)', :'wait34')));
+select pg_temp.as_user(:A);
+select pg_temp.ok('site list carries the customer code', site_list()::text like '%"code": "S1"%');
+select pg_temp.ok('inbox: confirms them all once', approve_reports(:'wait34') = array_length(:'wait34'::uuid[], 1) and approve_reports(:'wait34') = 0);
+select pg_temp.ok('inbox: nothing left waiting', not exists (select 1 from report_inbox(14) where status = 'waiting'));
+reset role;
+select pg_temp.ok('inbox: who confirmed is kept', (select bool_and(approved_by = :A) from daily_reports where id = any(:'wait34'::uuid[])));
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;
