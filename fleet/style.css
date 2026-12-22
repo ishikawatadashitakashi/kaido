@@ -839,3 +839,11 @@ dialog.wide{width:min(920px,94vw)}
   #pltable th:nth-child(3),#pltable td:nth-child(3){display:none}
   #plform .row.end{flex-wrap:wrap}#plform .row.end .btn{flex:0 0 auto}
 }
+/* 作業: the week strip */
+.wk{display:grid;grid-template-columns:repeat(7,minmax(92px,1fr));background:var(--sheet);border:1px solid var(--border);border-radius:6px;overflow-x:auto;margin-bottom:12px}
+.wk[hidden]{display:none}
+.wk button{font:inherit;text-align:left;background:none;border:0;border-left:1px solid var(--rule);color:var(--text);padding:8px 12px;cursor:pointer;display:grid;gap:1px}
+.wk button:first-child{border-left:0}.wk button:hover{background:var(--raised)}.wk button[aria-current]{background:var(--active)}
+.wk button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.wk span{font-size:12px;color:var(--muted)}.wk b{font-size:15px;font-variant-numeric:tabular-nums}.wk small{font-size:12px}
+#near>.link{margin:10px 16px 14px;display:inline-block}

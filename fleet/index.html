@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=51" rel="stylesheet">
+<link href="style.css?v=52" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -75,6 +75,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div><h1 id="jtitle">作業と手配</h1><p id="jfinding" class="sub"></p></div>
    <div class="dayrow"><button class="btn ghost icon" id="jprev" aria-label="前の日">‹</button><span class="daylbl" id="jdaytext"></span><button class="btn ghost icon" id="jnext" aria-label="次の日">›</button><button class="btn" id="jnew">作業を追加</button></div>
   </div>
+  <div class="wk" id="jweek" role="group" aria-label="日を選ぶ" hidden></div>
   <div class="kp" id="jkpis"></div>
   <div class="jobs">
    <div class="card">
@@ -348,7 +349,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  <div id="plpick">
   <div class="plbar"><input id="plq" type="search" placeholder="店名・住所で絞り込む" aria-label="現場を絞り込む"><button class="btn ghost sm" type="button" id="plnear" disabled>近くの現場も選ぶ</button><span class="mut" id="plcount"></span></div>
   <div class="scroll pllist"><table id="pltable" class="pl"><thead><tr><th></th><th>現場</th><th>前回</th><th>点検の期限</th></tr></thead><tbody></tbody></table></div>
-  <div class="three"><label>訪問日<input id="plday" type="date" required></label><label>最初の訪問<input id="plfrom" type="time" step="600" value="09:00" required></label><label>車両<select id="plvan"></select></label></div>
+  <div class="three"><label>訪問日<input id="plday" type="date" required></label><label>最初の訪問<input id="plfrom" type="time" value="09:00" required></label><label>車両<select id="plvan"></select></label></div>
  </div>
  <div id="plshow" hidden></div>
  <p id="plerr" class="err" role="alert"></p>
@@ -360,7 +361,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  <label>内容<input id="jetext" maxlength="200" required></label>
  <label>機器<select id="jeeq"></select></label>
  <div id="jewhen"><label>訪問日<input id="jeday" type="date"></label>
- <div class="two"><label>開始<input id="jefrom" type="time" step="300"></label><label>終了<input id="jeto" type="time" step="300"></label></div></div>
+ <div class="two"><label>開始<input id="jefrom" type="time"></label><label>終了<input id="jeto" type="time"></label></div></div>
  <p class="mut cap" id="jenote"></p>
  <p id="jeerr" class="err" role="alert"></p>
  <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">保存</button></div>
@@ -460,8 +461,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=38"></script>
+<script src="demo/demo-mode.js?v=39"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=67"></script>
+<script src="app.js?v=68"></script>
 </body>
 </html>

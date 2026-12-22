@@ -658,6 +658,33 @@ select pg_temp.as_user(:C);
 select pg_temp.ok('plan: another company cannot', pg_temp.fails(format('select plan_inspections(%L, %L)', :'p37', :'today'::date + 5)));
 reset role;
 
+-- left over from an earlier day (reviewer, cycle 4), and coming days (0038)
+select pg_temp.as_user(:A); set role authenticated;
+select create_job((select id from locations where kind is not null order by name limit 1), 'emergency', '夜の緊急', 'emergency') as n36 \gset
+select create_job((select id from locations where kind is not null order by name limit 1), 'repair', '翌日まで', 'next_day') as d36 \gset
+reset role;
+update jobs set created_at = (:'today'::date - 1 + time '23:40') at time zone 'Asia/Tokyo', window_start = (:'today'::date - 1 + time '23:40') at time zone 'Asia/Tokyo' where id = :'n36';
+update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id in (:'n36', :'d36');
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('left over: last night''s emergency is in the driver''s app today', my_jobs(:'today')::text like '%夜の緊急%' and my_jobs(:'today'::date - 1)::text like '%夜の緊急%' and my_jobs(:'today'::date + 1)::text not like '%夜の緊急%');
+select pg_temp.ok('left over: and announced, with its date', exists (select 1 from my_instructions() where body like '作業が入りました：【緊急】%月%日 23:40%（夜の緊急）'), (select string_agg(body, '|') from my_instructions()));
+select pg_temp.ok('notice: a visit with only a deadline says the day', exists (select 1 from my_instructions() where body like '作業が入りました：%月%日 17:00まで %（翌日まで）'));
+select pg_temp.as_user(:A);
+select pg_temp.ok('left over: still on the office''s page today', day_jobs(:'today')::text like '%夜の緊急%');
+select pg_temp.ok('week: counts match the day pages', (select bool_and(n = (select count(*) from jsonb_array_elements(day_jobs(day)) x where x->>'status' <> 'cancelled')
+  and open = (select count(*) from jsonb_array_elements(day_jobs(day)) x where x->>'status' = 'open')) from job_days(:'today'::date, 3)), (select string_agg(day || ':' || n || '/' || open, ' ') from job_days(:'today'::date, 3)));
+select pg_temp.as_user(:B);
+select pg_temp.ok('left over: the driver can finish it', pg_temp.run(format('select report_job(%L, ''done'')', :'n36')) = 'ok');
+select pg_temp.ok('left over: once done it stays on today''s list, as done', exists (select 1 from jsonb_array_elements(my_jobs(:'today')) x where x->>'title' = '夜の緊急' and x->>'status' = 'done'));
+select pg_temp.ok('left over: and does not come back tomorrow', not exists (select 1 from jsonb_array_elements(my_jobs(:'today'::date + 1)) x where x->>'title' = '夜の緊急'));
+select pg_temp.ok('week: a driver gets nothing', not exists (select 1 from job_days(:'today'::date, 7)) and pg_temp.fails(format('select vans_for_job(%L)', :'k36')));
+select pg_temp.as_user(:A);
+select create_job((select id from locations where kind is not null order by name limit 1), 'repair', '四日後', 'scheduled', (:'today'::date + 3 + time '10:00') at time zone 'Asia/Tokyo', (:'today'::date + 3 + time '10:30') at time zone 'Asia/Tokyo') as f38 \gset
+select pg_temp.ok('vans: a clash on that day is named and put last', (select v->>'clash' is not null and (v->>'n')::int > 0 from jsonb_array_elements(vans_for_job(:'f38')) v where v->>'vehicle_id' = :'vana'), vans_for_job(:'f38')::text);
+select pg_temp.as_user(:C);
+select pg_temp.ok('vans: another company cannot', pg_temp.fails(format('select vans_for_job(%L)', :'f38')));
+reset role;
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;

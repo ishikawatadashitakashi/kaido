@@ -1038,6 +1038,8 @@ Object.assign(api0, {
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async cancelJob(id) { if (!live) return; const { error } = await sb.rpc("cancel_job", { p_job: id }); if (error) throw error; },
+  async vansForJob(id) { const { data, error } = await sb.rpc("vans_for_job", { p_job: id }); if (error) throw error; return data || []; },
+  async jobDays(from) { const { data, error } = await sb.rpc("job_days", { p_from: from, p_days: 7 }); if (error) throw error; return data || []; },
   async planInspections(a) { const { data, error } = await sb.rpc("plan_inspections", a); if (error) throw error; return data; },
   async sitePos() { if (demo) return (await sb.from("locations").select("id, position")).data || [];
     return allRows("locations", "id, position", q => q.not("kind", "is", null)); },
@@ -1090,7 +1092,7 @@ function gantt() {
     let cur = Date.now();
     r.list.filter(j => j.arrived_at).forEach(j => { cur = Math.max(cur, j.finished_at ? new Date(j.finished_at).getTime() : new Date(j.arrived_at).getTime() + j.est_min * 6e4); });
     r.list.filter(j => !j.arrived_at).sort((a, b) => (a.kind === "emergency" ? 0 : 1) - (b.kind === "emergency" ? 0 : 1) || new Date(a.window_start || a.created_at) - new Date(b.window_start || b.created_at)).forEach(j => {
-      const ws = new Date(j.window_start || j.created_at).getTime();
+      const ws = Math.max(new Date(j.window_start || j.created_at).getTime(), carried(j) ? Date.now() : 0);
       const st = k === "" || day !== localDay() ? ws : Math.max(ws, cur + 15 * 6e4);
       plan.set(j.id, st); if (k !== "") cur = st + j.est_min * 6e4;
     });
@@ -1111,7 +1113,7 @@ function gantt() {
   tinyBlocks();
   // Phones: the chart is too narrow to tap short visits, so the same day is also a plain list, in time order.
   const all = [...rows.values()].flatMap(r => r.list).sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
-  $("jlist").innerHTML = all.map(j => `<button class="jl${jsel === j.id ? " sel" : ""}" data-j="${esc(j.id)}"><span class="t">${hm(startOf(j))}</span><span><b>${esc(j.site)}</b><small>${esc(j.title || "")}${j.vehicle ? `・${esc(j.driver || j.vehicle)}` : ""}</small></span>${(() => { const late = (j.sla === "breach" || j.sla === "risk") && !["done", "cancelled"].includes(j.status); return `<span class="pill${j.status === "open" || late ? "" : j.status === "done" ? " ok" : " n"}">${j.status === "open" ? "未手配" : late ? SLA[j.sla] : STATUS[j.status] || ""}</span>`; })()}</button>`).join("") || `<p class="empty">この日の作業はありません。</p>`;
+  $("jlist").innerHTML = all.map(j => `<button class="jl${jsel === j.id ? " sel" : ""}" data-j="${esc(j.id)}"><span class="t">${carried(j) ? md(localDay(new Date(j.window_start || j.created_at))) : hm(startOf(j))}</span><span><b>${esc(j.site)}</b><small>${esc(j.title || "")}${j.vehicle ? `・${esc(j.driver || j.vehicle)}` : ""}</small></span>${(() => { const late = (j.sla === "breach" || j.sla === "risk") && !["done", "cancelled"].includes(j.status); return `<span class="pill${j.status === "open" || late ? "" : j.status === "done" ? " ok" : " n"}">${j.status === "open" ? "未手配" : late ? SLA[j.sla] : STATUS[j.status] || ""}</span>`; })()}</button>`).join("") || `<p class="empty">この日の作業はありません。</p>`;
 }
 // A block narrower than its text shows the kind's one-letter code (点 修 設 納); the name is in the tooltip.
 function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => { b.classList.toggle("tiny", b.offsetWidth < 70); b.classList.toggle("dot", b.offsetWidth < 18); }); }
@@ -1129,32 +1131,36 @@ function jobMap(j) {
     if (pts.length > 1) fitTo(jmap, pts, 50); else jmap.jumpTo({ center: [j.lon, j.lat], zoom: 14.5 });
   });
 }
+// A date in front of a time when it is not the day on screen, and visits left over from an earlier day.
+const dayPre = t => t && localDay(new Date(t)) !== day ? `${md(localDay(new Date(t)))} ` : "";
+const carried = j => day === localDay() && !j.arrived_at && ["open", "assigned"].includes(j.status) && localDay(new Date(j.window_start || j.created_at)) < day;
 // Did the driver see it? Today's changes go to the phone; later days appear in the app that morning.
 const seenText = (x, j) => x?.seen_at ? `${hm(x.seen_at)} 本人が確認` : x ? `<span class="wa">未確認</span>（${hm(x.sent_at)} 送信）` : day > localDay() ? "当日、アプリに表示されます" : "アプリに表示（通知なし）";
 async function showJob(id) {
   jsel = id; gantt();
   const j = jobs.find(x => x.id === id); if (!j) return;
   near = [];
-  const canAssign = ["open", "assigned"].includes(j.status) && day === localDay();
+  const canAssign = ["open", "assigned"].includes(j.status) && day >= localDay(), later = day > localDay();
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
     box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}${["open", "assigned"].includes(j.status) ? `<button class="btn ghost sm" data-jedit>変更</button><button class="btn ghost sm" data-cancel>作業を取り消す</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
-        ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : j.window_start ? `${hm(j.window_start)}–${hm(j.window_end)}` : `${hm(j.window_end || j.due_at)}まで`)}
+        ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${dayPre(j.created_at)}${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : j.window_start ? `${dayPre(j.window_start)}${hm(j.window_start)}–${hm(j.window_end)}` : `${dayPre(j.window_end || j.due_at)}${hm(j.window_end || j.due_at)}まで`)}${carried(j) ? t("持ち越し", `${md(localDay(new Date(j.window_start || j.created_at)))}の作業がまだ終わっていません`) : ""}
         ${t("担当", j.vehicle ? `<span class="van" style="background:${esc(j.ink)}"></span>${esc(j.vehicle)}　${esc(j.driver || "")}` : `<span class="wa">未手配</span>`)}
         ${j.status === "assigned" && j.driver ? `<dt>連絡</dt><dd id="jseen" class="mut">…</dd>` : ""}
         ${j.arrived_at ? t("到着", `${hm(j.arrived_at)}${j.kind === "emergency" ? `（受付から${dur(mins(j.created_at, j.arrived_at))}）` : ""}${j.finished_at ? `　完了 ${hm(j.finished_at)}・作業 ${dur(mins(j.arrived_at, j.finished_at))}` : ""}`) : ""}
         ${j.result_note ? t("報告", esc(j.result_note)) : ""}${j.parts ? t("部品", esc(j.parts)) : ""}
         ${j.access_note ? t("現場メモ", esc(j.access_note)) : ""}</dl>
       <div id="jlast"></div><div id="jrep"></div>
-      ${canAssign ? `<h3 class="railh">近い車両</h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
+      ${canAssign ? `<h3 class="railh">${later ? "この日の車両" : "近い車両"}</h3><div id="near" class="near"><p class="mut">検索中…</p></div>` : ""}`;
   };
   render(); jobMap(j);
   if (["on_site", "done", "parts"].includes(j.status)) jobReport(j); else jobLast(j);
   if ($("jseen")) api.jobSeen(id).then(x => { if (jsel === id && $("jseen")) $("jseen").innerHTML = seenText(x, j); }).catch(() => { if (jsel === id && $("jseen")) $("jseen").textContent = "確認できませんでした"; });
   if (!canAssign) return;
+  if (later) { laterVans(j); return; }
   try { near = (await api.nearby(j.id)).sort((a, b) => (a.km == null) - (b.km == null)); } catch (err) { $("near").innerHTML = `<p class="mut">検索できませんでした：${esc(err.message)}</p>`; return; }
   if (jsel !== id) return;
   // A plain table, person first: who, what they are doing now, how long until they could be there, what is left today.
@@ -1168,6 +1174,19 @@ async function showJob(id) {
     : `<p class="mut">本日稼働中の車両はありません。</p>`;
   if (near.length) labelCells($("near").querySelector("table"));
   jobMap(j);
+}
+// A coming day: nobody is on the road yet, so what matters is how full each van's day is and whether it is nearby anyway.
+async function laterVans(j) {
+  let vs; try { vs = await api.vansForJob(j.id); } catch (err) { if (jsel === j.id) $("near").innerHTML = `<p class="mut">読み込めませんでした：${esc(err.message)}</p>`; return; }
+  if (jsel !== j.id || !$("near")) return;
+  const row = (v, i) => `<tr><td><b>${esc(v.driver || "—")}</b><small><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)}</small></td>
+      <td>${v.n ? `${v.n}件${v.first ? `<small>${hm(v.first)}–${hm(v.last)}</small>` : ""}` : `<span class="mut">予定なし</span>`}</td>
+      <td class="num">${v.km == null ? `<span class="mut">—</span>` : `${v.km} km`}</td>
+      <td>${v.clash ? `<span class="wa">時間が重なる</span><small>${esc(v.clash)}</small>` : ""}</td>
+      <td class="act">${j.vehicle_id === v.vehicle_id ? `<span class="mut">担当中</span>` : `<button class="btn${i === 0 && !v.clash && !j.vehicle_id ? "" : " ghost"} sm" data-a="${esc(v.vehicle_id)}">手配する</button>`}</td></tr>`;
+  const draw = all => { $("near").innerHTML = vs.length ? `<table class="neart stack"><thead><tr><th>担当者</th><th>この日の予定</th><th class="num">近い訪問先まで</th><th>重なり</th><th></th></tr></thead><tbody>${(all ? vs : vs.slice(0, 6)).map(row).join("")}</tbody></table>${!all && vs.length > 6 ? `<button class="link" type="button" data-allvans>ほかの車両も見る（${vs.length - 6}台）</button>` : ""}` : `<p class="mut">使える車両がありません。</p>`;
+    if (vs.length) labelCells($("near").querySelector("table")); $("near").querySelector("[data-allvans]")?.addEventListener("click", () => draw(true)); };
+  draw(false);
 }
 // 前回の作業: before sending someone, what was done to this kind of machine here the last two times.
 async function jobLast(j) {
@@ -1213,7 +1232,7 @@ $("jdetail").addEventListener("click", async e => {
   const a = e.target.closest("button[data-a]"); if (!a) return;
   a.disabled = true; a.textContent = "手配中…";
   try { const r = await api.assign(jsel, a.dataset.a); const id = jsel; await loadJobs(); showJob(id);
-        $("jfinding").innerHTML = `<b class="okb">${esc(r.vehicle)}に手配しました。</b>　${r.driver ? (day === localDay() ? `${esc(r.driver)}さんのiPhoneに通知を送りました。` : `当日、${esc(r.driver)}さんのアプリに表示されます。`) : "担当者が決まっていません。この車両で点呼した人のアプリに表示されます。"}`; }
+        $("jfinding").innerHTML = `<b class="okb">${esc(r.vehicle)}に手配しました。</b>　${r.driver ? (day === localDay() ? `${esc(r.driver)}さんのアプリに連絡しました。` : `当日、${esc(r.driver)}さんのアプリに表示されます。`) : "担当者が決まっていません。この車両で点呼した人のアプリに表示されます。"}`; }
   catch (err) { a.disabled = false; a.textContent = "手配する"; alertErr(err); }
 });
 // 作業を変更: the customer calls to move a visit. Same visit, same van; the driver hears if it is today.
@@ -1224,12 +1243,12 @@ async function openJobEdit(j) {
   jedit = j; $("jeform").reset(); $("jeerr").textContent = "";
   $("jesite").textContent = `${j.site}・${j.kind_ja}`; $("jetext").value = j.title || "";
   const em = j.kind === "emergency"; $("jewhen").hidden = em;
-  for (const x of ["jeday", "jefrom", "jeto"]) $(x).required = !em;
-  $("jeday").min = localDay(); $("jeday").value = localDay(new Date(j.window_start || j.due_at || Date.now()));
+  for (const x of ["jeday", "jefrom", "jeto"]) { $(x).required = !em; $(x).disabled = em; }
+  $("jeday").min = em ? "" : localDay(); $("jeday").value = localDay(new Date(j.window_start || j.due_at || Date.now()));
   if ($("jeday").value < localDay()) $("jeday").min = $("jeday").value;
   $("jefrom").value = jstTime(j.window_start) || "09:00"; $("jeto").value = jstTime(j.window_end) || "17:00";
   jedit = { ...j, was: [$("jeday").value, $("jefrom").value, $("jeto").value].join() }; j = jedit;
-  $("jenote").textContent = em ? "緊急修理の期限（受付から4時間）は変わりません。" : j.vehicle ? `担当は${j.vehicle}のままです。当日の変更は${j.driver ? `${j.driver}さん` : "担当者"}のiPhoneに通知します。` : "";
+  $("jenote").textContent = em ? "緊急修理の期限（受付から4時間）は変わりません。" : j.vehicle ? `担当は${j.vehicle}のままです。当日の変更は${j.driver ? `${j.driver}さん` : "担当者"}のアプリに連絡します。` : "";
   $("jeeq").innerHTML = `<option value="">—</option>`; $("jeeq").disabled = true;
   $("jedlg").showModal();
   try {
@@ -1257,8 +1276,17 @@ $("jeform").addEventListener("submit", async e => {
 const jdayLabel = () => { $("jdaytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); $("jtitle").textContent = day === localDay() ? "今日の作業と手配" : `${md(day)}の作業`; };
 $("jprev").addEventListener("click", () => { day = addDays(day, -1); jsel = null; loadJobs(); });
 $("jnext").addEventListener("click", () => { day = addDays(day, 1); jsel = null; loadJobs(); });
+// The week at a glance: today and the next six days (or the week around a day further off), with the visits still without a van.
+async function jobWeek() {
+  const from = day >= localDay() && day <= addDays(localDay(), 6) ? localDay() : addDays(day, -3);
+  let ds; try { ds = await api.jobDays(from); } catch { $("jweek").hidden = true; return; }
+  $("jweek").hidden = !ds.length;
+  $("jweek").innerHTML = ds.map(d => { const x = new Date(d.day + "T12:00:00+09:00"), l = d.day === localDay() ? "今日" : x.toLocaleDateString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric", weekday: "short" });
+    return `<button type="button" data-day="${esc(d.day)}"${d.day === day ? ' aria-current="date"' : ""}><span>${l}</span><b>${d.n}件</b><small class="${d.open ? "wa" : "mut"}">${d.open ? `未手配 ${d.open}` : d.n ? "手配済み" : "　"}</small></button>`; }).join("");
+}
+$("jweek").addEventListener("click", e => { const b = e.target.closest("[data-day]"); if (b) { day = b.dataset.day; jsel = null; loadJobs(); } });
 async function loadJobs() {
-  jdayLabel();
+  jdayLabel(); jobWeek();
   [jobs, board] = await Promise.all([api.dayJobs(day), api.board()]);
   jobKpis(); gantt();
   const first = jsel && jobs.find(j => j.id === jsel) ? jsel : (jobs.find(j => j.status === "open" && j.kind === "emergency") || jobs.find(j => j.status === "open") || jobs.find(urgent))?.id;

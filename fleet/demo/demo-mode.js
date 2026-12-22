@@ -40,12 +40,12 @@
     const s = await snap, k = key(name, args);
     // 手配 works in the demo: the van takes the job on screen (kept only until the page reloads)
     if (name === "assign_job") {
-      const n = (s.rpc[key("nearby_vans", { p_job: args.p_job })] || []).find(x => x.vehicle_id === args.p_vehicle);
+      const n = (s.rpc[key("nearby_vans", { p_job: args.p_job })] || []).find(x => x.vehicle_id === args.p_vehicle) || ((await rpc("vans_for_job", { p_job: args.p_job })).data || []).find(x => x.vehicle_id === args.p_vehicle);
       const list = Object.keys(s.rpc).filter(x => x.startsWith("day_jobs|")).map(x => s.rpc[x]).find(l => (l || []).some(j => j.id === args.p_job));
       const j = list && list.find(j => j.id === args.p_job);
       if (!n || !j) return { data: null, error: NO };
       Object.assign(j, { vehicle_id: n.vehicle_id, vehicle: n.vehicle, ink: n.ink, driver: n.driver, status: "assigned", assigned_at: new Date().toISOString() });
-      if (j.kind === "emergency") j.window_start = n.eta;
+      if (j.kind === "emergency") j.window_start = n.eta || j.window_start;
       return { data: { vehicle: n.vehicle, driver: n.driver }, error: null };
     }
     // 速度超過のルール can be changed in the demo too (kept until the page reloads)
@@ -116,6 +116,17 @@
       (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
       return { data: { day: now, clash }, error: null };
     }
+    if (name === "job_days") {
+      const out = []; for (let i = 0; i < args.p_days; i++) { const d = new Date(Date.parse(args.p_from + "T00:00:00Z") + i * 864e5).toISOString().slice(0, 10), l = (s.rpc[key("day_jobs", { p_day: d })] || []).filter(j => j.status !== "cancelled"); out.push({ day: d, n: l.length, open: l.filter(j => j.status === "open").length }); }
+      return { data: out, error: null };
+    }
+    if (name === "vans_for_job") {
+      const l = Object.keys(s.rpc).filter(x => x.startsWith("day_jobs|")).map(x => s.rpc[x] || []).find(l => l.some(j => j.id === args.p_job)) || [], j = l.find(x => x.id === args.p_job), drv = new Map();
+      for (const q in s.rpc) if (q.startsWith("day_jobs|")) for (const x of s.rpc[q] || []) if (x.driver && !drv.has(x.vehicle_id)) drv.set(x.vehicle_id, x.driver);
+      const rows = s.tables.vehicles.filter(v => !v.locked_reason && !v.retired_on).map(v => { const o = l.filter(x => x.vehicle_id === v.id && x.id !== j.id && x.status !== "cancelled"), c = o.find(x => x.window_start < j.window_end && x.window_end > j.window_start), ks = o.filter(x => x.lat && j.lat).map(x => Math.hypot((x.lon - j.lon) * 0.81, x.lat - j.lat) * 111);
+        return { vehicle_id: v.id, vehicle: v.name, ink: v.ink, driver: drv.get(v.id) || null, n: o.length, first: o.map(x => x.window_start).sort()[0] || null, last: o.map(x => x.window_end).sort().at(-1) || null, clash: c?.site || null, km: ks.length ? Math.round(Math.min(...ks) * 10) / 10 : null }; });
+      return { data: rows.sort((a, b) => !!a.clash - !!b.clash || (a.km ?? 1e9) - (b.km ?? 1e9) || a.n - b.n), error: null };
+    }
     if (name === "plan_inspections") {
       const left = (s.rpc["site_list|{}"] || []).filter(x => args.p_sites.includes(x.id)), ss = [], kms = [], km = (a, b) => a && b ? Math.hypot((a[0] - b[0]) * 0.81, a[1] - b[1]) * 111 : 2;
       for (let here = [139.7300, 35.6197]; left.length;) { left.sort((a, b) => km(here, s.pos.get(a.id)) - km(here, s.pos.get(b.id))); const x = left.shift(), p = s.pos.get(x.id); kms.push(Math.round(km(here, p) * 10) / 10); ss.push(x); here = p || here; }
@@ -125,7 +136,7 @@
       if (args.p_save) {
         const b = (s.rpc[Object.keys(s.rpc).find(x => x.startsWith("board"))] || []).find(x => x.vehicle_id === args.p_vehicle || x.id === args.p_vehicle), l = s.rpc[key("day_jobs", { p_day: args.p_day })] ||= [];
         for (const r of visits) { const x = ss.find(q => q.id === r.id); x.next_booked = true; x.next = r.start;
-          l.push({ id: r.job, kind: "inspection", kind_ja: "定期点検", priority: "scheduled", title: "定期点検", status: v ? "assigned" : "open", window_start: r.start, window_end: r.end, start: r.start, due_at: r.end, created_at: new Date().toISOString(), est_min: 50, vehicle_id: v?.id ?? null, vehicle: v?.name ?? null, ink: v?.ink ?? null, driver: b?.driver ?? null, location_id: x.id, site: x.name, address: x.address, lon: s.pos.get(x.id)?.[0], lat: s.pos.get(x.id)?.[1], sla: "ok" }); }
+          l.push({ id: r.job, kind: "inspection", kind_ja: "定期点検", priority: "scheduled", title: "定期点検", status: v ? "assigned" : "open", window_start: r.start, window_end: r.end, start: r.start, due_at: r.end, created_at: new Date().toISOString(), est_min: 50, vehicle_id: v?.id ?? null, vehicle: v?.name ?? null, ink: v?.ink ?? null, driver: b?.driver ?? ((await rpc("vans_for_job", { p_job: s.rpc["day_jobs|{\"p_day\":\"2026-12-18\"}"][0].id })).data || []).find(q => q.vehicle_id === args.p_vehicle)?.driver ?? null, location_id: x.id, site: x.name, address: x.address, lon: s.pos.get(x.id)?.[0], lat: s.pos.get(x.id)?.[1], sla: "ok" }); }
       }
       return { data: { day: args.p_day, visits, moved: 0, holiday: false }, error: null };
     }
