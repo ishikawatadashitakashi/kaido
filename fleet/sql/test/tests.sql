@@ -558,6 +558,14 @@ select pg_temp.ok('inbox: a driven day without a report is missing', exists (sel
 select pg_temp.ok('inbox: today, 100 m and 40 days ago are not chased', not exists (select 1 from report_inbox(14) where status = 'missing' and day in (:'today'::date, :'today'::date - 5, :'today'::date - 40)));
 select pg_temp.ok('inbox: the odometer before is the last one sent', (select prev_odometer_km from report_inbox(14) where status = 'waiting' and day = :'today'::date - 2) = 1000);
 select array_agg(report_id) as wait34 from report_inbox(14) where status = 'waiting' \gset
+select pg_temp.as_user(:B);
+select pg_temp.ok('open reports: earlier driven days only', (select bool_and(day < :'today'::date and distance_m >= 500) and bool_or(day = :'today'::date - 3) from my_open_reports()));
+select (build_daily_report(:'vana', :'today'::date - 3)).id as late35 \gset
+select pg_temp.ok('open reports: building it does not count as sent', exists (select 1 from my_open_reports() where day = :'today'::date - 3));
+select pg_temp.ok('open reports: a past day can be sent', pg_temp.run(format('update daily_reports set submitted_at = now(), note = ''遅れ'' where id = %L', :'late35')) = 'ok');
+select pg_temp.ok('open reports: then it is gone from the list', not exists (select 1 from my_open_reports() where day = :'today'::date - 3));
+select pg_temp.as_user(:D);
+select pg_temp.ok('open reports: another driver sees none of them', not exists (select 1 from my_open_reports() where vehicle_id = :'vana'));
 select pg_temp.as_user(:C);
 select pg_temp.ok('inbox: company C sees none of A', not exists (select 1 from report_inbox(62) where driver_id = :B));
 select pg_temp.ok('inbox: company C confirms none of A', approve_reports(:'wait34') = 0);
@@ -565,6 +573,8 @@ select pg_temp.as_user(:B);
 select pg_temp.ok('inbox: a driver cannot read or confirm', pg_temp.fails('select report_inbox(14)') and pg_temp.fails(format('select approve_reports(%L)', :'wait34')));
 select pg_temp.as_user(:A);
 select pg_temp.ok('site list carries the customer code', site_list()::text like '%"code": "S1"%');
+select pg_temp.ok('inbox: a report sent late reaches the office', exists (select 1 from report_inbox(14) where status = 'waiting' and report_id = :'late35'));
+select approve_report(:'late35');
 select pg_temp.ok('inbox: confirms them all once', approve_reports(:'wait34') = array_length(:'wait34'::uuid[], 1) and approve_reports(:'wait34') = 0);
 select pg_temp.ok('inbox: nothing left waiting', not exists (select 1 from report_inbox(14) where status = 'waiting'));
 reset role;
