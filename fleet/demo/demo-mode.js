@@ -122,6 +122,17 @@
       s.rpc[key("site_detail", { p_location: id })] = { id, name: r.name, kind: r.kind, customer: r.customer, address: r.address, phone: r.phone, open_hours: r.hours, access_note: r.note, equipment: [], visits: [] };
       return { data: { new: 1, updated: 0, equipment: 0, skipped: [] }, error: null };
     }
+    if (name === "create_job") {
+      const x = (s.rpc["site_list|{}"] || []).find(q => q.id === args.p_location), now = new Date(), H = 36e5, id = "job" + Date.now(), pos = s.pos.get(x?.id); if (!x) return { data: null, error: NO };
+      const ws = args.p_window_start, today = new Date(BASE + 9 * H).toISOString().slice(0, 10), d = ws ? new Date(Date.parse(ws) + 9 * H).toISOString().slice(0, 10) : today, next = new Date(BASE + 33 * H).toISOString().slice(0, 10);
+      const due = args.p_window_end || (args.p_priority === "emergency" ? new Date(+now + 4 * H).toISOString() : `${args.p_priority === "next_day" ? next : today}T17:00:00+09:00`);
+      const eq = (s.rpc[key("site_detail", { p_location: x.id })]?.equipment || []).find(e => e.id === args.p_equipment);
+      (s.rpc[key("day_jobs", { p_day: d })] ||= []).push({ id, kind: args.p_kind, kind_ja: { emergency: "緊急修理", repair: "修理", inspection: "定期点検", delivery: "部品納品", install: "設置", cleaning: "洗浄" }[args.p_kind], priority: args.p_priority, title: args.p_title, status: "open", window_start: ws, window_end: args.p_window_end, start: ws || now.toISOString(), due_at: due, created_at: now.toISOString(), est_min: 60, vehicle_id: null, vehicle: null, ink: null, driver: null, location_id: x.id, site: x.name, address: x.address, customer: x.customer, equipment: eq?.kind, model: eq?.model, lon: pos?.[0], lat: pos?.[1], sla: "ok" });
+      // the vans of another visit today, measured again from this site
+      const near = s.rpc[Object.keys(s.rpc).find(q => q.startsWith("nearby_vans|") && s.rpc[q]?.length)] || [];
+      s.rpc[key("nearby_vans", { p_job: id })] = near.map(v => { const km = pos && v.lon ? Math.round(Math.hypot((v.lon - pos[0]) * 0.81, v.lat - pos[1]) * 111 * 13.5) / 10 : v.km, m = Math.max(3, Math.round(km / 18 * 60)); return { ...v, km, drive_min: m, eta_min: m + (v.wait_min || 0), eta: new Date(+now + (m + (v.wait_min || 0)) * 6e4).toISOString() }; }).sort((a, b) => a.eta_min - b.eta_min);
+      return { data: id, error: null };
+    }
     if (name === "assign_day") {
       const l = s.rpc[key("day_jobs", { p_day: args.p_day })] || [], assigned = [], left = [], undo = [];
       for (const j of l.filter(x => x.status === "open")) {

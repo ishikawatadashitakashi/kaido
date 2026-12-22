@@ -94,11 +94,11 @@ Deno.serve(async (req) => {
     return json({ sent: await send(await userTokens([r.driver_id]), "点呼のお知らせ", body, { kind: "remind", check: r.kind }) });
   }
   if (p.instruction_id) {
-    const { data: i } = await sb.from("instructions").select("id, company_id, body, targets, created_by, created_name, created_at").eq("id", p.instruction_id).maybeSingle();
+    const { data: i } = await sb.from("instructions").select("*").eq("id", p.instruction_id).maybeSingle();
     if (!i || !fresh(i.created_at)) return json({ skipped: true });
     const { data: ms } = await sb.from("members").select("user_id, active").eq("company_id", i.company_id);
     const ids = (ms || []).filter((m) => m.active !== false && m.user_id !== i.created_by && (!i.targets || i.targets.includes(m.user_id))).map((m) => m.user_id);
-    return json({ sent: await send(await userTokens(ids), `一斉指示（${i.created_name ?? "管理者"}）`, i.body, { kind: "instruction", instruction_id: i.id }) });
+    return json({ sent: await send(await userTokens(ids), i.job_id ? "作業の連絡" : `一斉指示（${i.created_name ?? "管理者"}）`, i.body, { kind: "instruction", instruction_id: i.id }) });
   }
   return json({ error: "nothing to send" }, 400);
 });
