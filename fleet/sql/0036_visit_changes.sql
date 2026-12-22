@@ -14,6 +14,9 @@ create or replace function job_on(j jobs, p_day date) returns boolean language s
     or (j.status in ('done', 'parts') and job_day(j) between p_day - 7 and p_day - 1
         and (coalesce(j.finished_at, j.arrived_at) at time zone 'Asia/Tokyo')::date = p_day) $$;
 
+-- The same moment job_day uses, so a day's list reads a week of visits instead of every visit the company ever had.
+create index if not exists jobs_co_day on jobs (company_id, (coalesce(window_start, arrived_at, created_at)));
+
 -- my_jobs as in 0020 (machine history, report files), day_jobs as in 0014; only the day rule changes.
 create or replace function my_jobs(p_day date default (now() at time zone 'Asia/Tokyo')::date) returns jsonb
 language sql stable security definer set search_path = public, extensions as $$
@@ -39,6 +42,8 @@ language sql stable security definer set search_path = public, extensions as $$
   join members me on me.user_id = auth.uid() and me.company_id = j.company_id
   where (j.driver_id = auth.uid() or j.vehicle_id in (select c.vehicle_id from checks c where c.driver_id = auth.uid() and c.kind = 'pre'
             and (c.checked_at at time zone 'Asia/Tokyo')::date = p_day))
+    and coalesce(j.window_start, j.arrived_at, j.created_at) >= (p_day - 7)::timestamp at time zone 'Asia/Tokyo'
+    and coalesce(j.window_start, j.arrived_at, j.created_at) < (p_day + 1)::timestamp at time zone 'Asia/Tokyo'
     and job_on(j, p_day) and j.status <> 'cancelled'
 $$;
 
@@ -70,7 +75,9 @@ returns jsonb language sql stable security invoker set search_path = public, ext
     left join vehicles v on v.id = j.vehicle_id
     left join members m on m.user_id = j.driver_id
     left join equipment e on e.id = j.equipment_id
-    where j.company_id = my_company() and job_on(j, p_day)
+    where j.company_id = my_company() and coalesce(j.window_start, j.arrived_at, j.created_at) >= (p_day - 7)::timestamp at time zone 'Asia/Tokyo'
+    and coalesce(j.window_start, j.arrived_at, j.created_at) < (p_day + 1)::timestamp at time zone 'Asia/Tokyo'
+    and job_on(j, p_day)
       and (j.created_at <= p_at or j.window_start <= p_at + interval '2 days')
   ) q $$;
 
@@ -202,7 +209,7 @@ begin
   if j.vehicle_id is not null and j.window_start is not null then
     select jsonb_agg(jsonb_build_object('site', l.name, 'start', o.window_start, 'end', o.window_end) order by o.window_start) into clash
     from jobs o join locations l on l.id = o.location_id
-    where o.company_id = j.company_id and o.vehicle_id = j.vehicle_id and o.id <> j.id and o.status in ('assigned', 'on_site')
+    where o.company_id = j.company_id and (o.vehicle_id = j.vehicle_id or o.driver_id = j.driver_id) and o.id <> j.id and o.status in ('assigned', 'on_site')
       and tstzrange(o.window_start, coalesce(o.window_end, o.window_start + interval '1 hour')) && tstzrange(j.window_start, coalesce(j.window_end, j.window_start + interval '1 hour'))
       and o.window_start is not null;
   end if;

@@ -116,6 +116,18 @@
       (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
       return { data: { day: now, clash }, error: null };
     }
+    if (name === "assign_day") {
+      const l = s.rpc[key("day_jobs", { p_day: args.p_day })] || [], assigned = [], left = [], undo = [];
+      for (const j of l.filter(x => x.status === "open")) {
+        const v = ((await rpc("vans_for_job", { p_job: j.id })).data || []).filter(x => !x.clash && x.driver).sort((a, b) => (a.km ?? 4) + a.n * 1.5 - (b.km ?? 4) - b.n * 1.5)[0];
+        if (!v) { left.push({ id: j.id, site: j.site, start: j.window_start }); continue; }
+        undo.push([j, { vehicle_id: j.vehicle_id, vehicle: j.vehicle, ink: j.ink, driver: j.driver, status: "open" }]);
+        Object.assign(j, { vehicle_id: v.vehicle_id, vehicle: v.vehicle, ink: v.ink, driver: v.driver, status: "assigned" });
+        assigned.push({ id: j.id, site: j.site, title: j.title, start: j.window_start, end: j.window_end, vehicle: v.vehicle, ink: v.ink, driver: v.driver });
+      }
+      if (!args.p_save) undo.forEach(([j, o]) => Object.assign(j, o));
+      return { data: { day: args.p_day, assigned, left }, error: null };
+    }
     if (name === "job_days") {
       const out = []; for (let i = 0; i < args.p_days; i++) { const d = new Date(Date.parse(args.p_from + "T00:00:00Z") + i * 864e5).toISOString().slice(0, 10), l = (s.rpc[key("day_jobs", { p_day: d })] || []).filter(j => j.status !== "cancelled"); out.push({ day: d, n: l.length, open: l.filter(j => j.status === "open").length }); }
       return { data: out, error: null };

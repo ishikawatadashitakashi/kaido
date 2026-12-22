@@ -15,17 +15,15 @@ begin
                     'clash', q.clash, 'km', q.km) order by q.clash is not null, q.km nulls last, q.n, van_no(q.name), q.name), '[]') into out
   from (
     select v.id, v.name, v.ink,
-           -- the driver assign_job would put on it: the last active person to check in with this van
-           (select m.display_name from checks c join members m on m.user_id = c.driver_id and m.active
-             where c.vehicle_id = v.id and c.kind = 'pre' order by c.checked_at desc limit 1) as driver,
+           (select display_name from members where user_id = dr.id) as driver,
            o.n, o.first, o.last, o.clash, o.km
-      from vehicles v cross join lateral (
+      from vehicles v cross join lateral (select van_driver(v.id) as id) dr cross join lateral (
         select count(*)::int as n, min(x.window_start) as first, max(coalesce(x.window_end, x.window_start)) as last,
                (array_agg(l.name order by x.window_start) filter (where f is not null and x.window_start is not null
                   and tstzrange(x.window_start, greatest(coalesce(x.window_end, x.window_start + interval '1 hour'), x.window_start)) && tstzrange(f, greatest(t, f))))[1] as clash,
                round((min(st_distance(l.position, site)) / 1000)::numeric, 1) as km
           from jobs x join locations l on l.id = x.location_id
-         where x.company_id = j.company_id and x.vehicle_id = v.id and x.id <> j.id and x.status in ('assigned', 'on_site') and job_day(x) = d) o
+         where x.company_id = j.company_id and (x.vehicle_id = v.id or x.driver_id = dr.id) and x.id <> j.id and x.status in ('assigned', 'on_site') and job_day(x) = d) o
      where v.company_id = j.company_id and v.retired_on is null and v.locked_reason is null) q;
   return out;
 end $$;

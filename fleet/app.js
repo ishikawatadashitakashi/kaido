@@ -1038,6 +1038,7 @@ Object.assign(api0, {
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async cancelJob(id) { if (!live) return; const { error } = await sb.rpc("cancel_job", { p_job: id }); if (error) throw error; },
+  async assignDay(d, save) { const { data, error } = await sb.rpc("assign_day", { p_day: d, p_save: save }); if (error) throw error; return data; },
   async vansForJob(id) { const { data, error } = await sb.rpc("vans_for_job", { p_job: id }); if (error) throw error; return data || []; },
   async jobDays(from) { const { data, error } = await sb.rpc("job_days", { p_from: from, p_days: 7 }); if (error) throw error; return data || []; },
   async planInspections(a) { const { data, error } = await sb.rpc("plan_inspections", a); if (error) throw error; return data; },
@@ -1276,6 +1277,29 @@ $("jeform").addEventListener("submit", async e => {
 const jdayLabel = () => { $("jdaytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); $("jtitle").textContent = day === localDay() ? "今日の作業と手配" : `${md(day)}の作業`; };
 $("jprev").addEventListener("click", () => { day = addDays(day, -1); jsel = null; loadJobs(); });
 $("jnext").addEventListener("click", () => { day = addDays(day, 1); jsel = null; loadJobs(); });
+// まとめて手配: the proposal for every visit without a van that day; nothing changes until it is accepted.
+let adDay = null;
+$("adb").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; adDay = day;
+  try {
+    const r = await api.assignDay(adDay, false), by = new Map();
+    for (const v of r.assigned) { if (!by.has(v.vehicle)) by.set(v.vehicle, []); by.get(v.vehicle).push(v); }
+    $("aderr").textContent = ""; $("adgo").hidden = !r.assigned.length;
+    $("adbody").innerHTML = `<p><b>${md(r.day)}・${r.assigned.length}件</b>　時間が重ならず、同じ日の訪問先に近い車両を選んでいます。</p>
+      <div class="scroll"><table class="pl"><thead><tr><th>担当者</th><th>訪問</th></tr></thead><tbody>${[...by].map(([van, l]) => `<tr><td><b>${esc(l[0].driver || "—")}</b><small><span class="van" style="background:${esc(l[0].ink)}"></span>${esc(van)}</small></td><td>${l.map(v => `<div>${v.start ? hm(v.start) : ""}　${esc(v.site)}<span class="mut">・${esc(v.title || "")}</span></div>`).join("")}</td></tr>`).join("")}</tbody></table></div>
+      ${r.left.length ? `<p class="wa">空いている車両がないため、${r.left.length}件は手配できません：${r.left.map(v => `${esc(v.site)}${v.start ? `（${hm(v.start)}）` : ""}`).join("、")}</p>` : ""}
+      <p class="mut cap">手配したあとも、「作業」で1件ずつ変更できます。</p>`;
+    $("addlg").showModal();
+  } catch (err) { alertErr(err); }
+  b.disabled = false;
+});
+$("adgo").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; $("aderr").textContent = "";
+  try { const r = await api.assignDay(adDay, true); $("addlg").close(); if (day === adDay) { jsel = null; await loadJobs(); }
+        $("jfinding").innerHTML = `<b class="okb">${md(r.day)}の${r.assigned.length}件を手配しました。</b>${r.left.length ? `　未手配が${r.left.length}件残っています。` : ""}`; }
+  catch (err) { $("aderr").textContent = err.message; }
+  b.disabled = false;
+});
 // The week at a glance: today and the next six days (or the week around a day further off), with the visits still without a van.
 async function jobWeek() {
   const from = day >= localDay() && day <= addDays(localDay(), 6) ? localDay() : addDays(day, -3);
@@ -1289,6 +1313,8 @@ async function loadJobs() {
   jdayLabel(); jobWeek();
   [jobs, board] = await Promise.all([api.dayJobs(day), api.board()]);
   jobKpis(); gantt();
+  const un = day > localDay() ? jobs.filter(j => j.status === "open").length : 0;
+  $("adb").hidden = un < 2; $("adb").textContent = `未手配${un}件をまとめて手配`;
   const first = jsel && jobs.find(j => j.id === jsel) ? jsel : (jobs.find(j => j.status === "open" && j.kind === "emergency") || jobs.find(j => j.status === "open") || jobs.find(urgent))?.id;
   if (first) showJob(first); else { $("jdetail").innerHTML = `<p class="empty">予定をクリックすると、詳細と手配がここに表示されます。</p>`; jobMap(null); }
 }
@@ -1416,8 +1442,9 @@ $("plform").addEventListener("submit", async e => {
       const late = r.visits.filter(v => v.late).length, km = r.visits.reduce((n, v) => n + (+v.km || 0), 0), van = $("plvan").selectedOptions[0];
       $("plshow").innerHTML = `<p><b>${new Date(r.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" })}・${r.visits.length}件</b>　${a.p_vehicle ? esc(van.textContent) : "車両はあとで決める"}${km ? `・直線で約${Math.round(km)} km` : ""}</p>
         ${r.holiday ? `<p class="wa">この日は会社の休日に登録されています。</p>` : ""}${late ? `<p class="wa">${late}件が18時を過ぎます。現場を減らすか、開始時刻を早めてください。</p>` : ""}
-        <div class="scroll"><table class="pl"><thead><tr><th>到着の枠</th><th>現場</th><th>営業時間</th></tr></thead><tbody>${r.visits.map(v => `<tr><td>${v.late ? `<span class="wa">${hm(v.start)}–${hm(v.end)}</span>` : `${hm(v.start)}–${hm(v.end)}`}</td><td><b>${esc(v.site)}</b><small>${esc(v.address || "")}</small></td><td>${esc(v.open_hours || "—")}</td></tr>`).join("")}</tbody></table></div>
-        <p class="mut cap">営業所から近い順に並べ、昼の時間を空けています。移動時間はおおよその距離で計算しています。登録後に「作業」で1件ずつ変更できます。お客様への連絡は別に必要です。</p>`;
+        ${r.untimed ? `<p class="wa">この車両には、時刻の決まっていない作業がこの日に${r.untimed}件あります。</p>` : ""}
+        <div class="scroll"><table class="pl"><thead><tr><th>到着の枠</th><th>現場</th><th>営業時間</th></tr></thead><tbody>${r.visits.map(v => `<tr><td>${v.late ? `<span class="wa">${hm(v.start)}–${hm(v.end)}</span>` : `${hm(v.start)}–${hm(v.end)}`}</td><td><b>${esc(v.site)}</b><small>${esc(v.address || "")}</small>${v.was ? `<small class="wa">未完了の${md(v.was)}の予定を移します</small>` : ""}</td><td>${esc(v.open_hours || "—")}</td></tr>`).join("")}</tbody></table></div>
+        <p class="mut cap">営業所を出て、近い現場から順に回る予定です。昼の時間は空けています。移動時間はおおよその距離で計算しています。登録後に「作業」で1件ずつ変更できます。お客様への連絡は別に必要です。</p>`;
     } else {
       const r = await api.planInspections({ ...plReady, p_save: true });
       $("pldlg").close(); await loadSites();

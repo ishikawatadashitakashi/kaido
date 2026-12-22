@@ -658,6 +658,32 @@ select pg_temp.as_user(:C);
 select pg_temp.ok('plan: another company cannot', pg_temp.fails(format('select plan_inspections(%L, %L)', :'p37', :'today'::date + 5)));
 reset role;
 
+-- 0037 again: lunch after a busy hour, a visit left over from long ago, one driver for two vans
+select pg_temp.as_user(:A); set role authenticated;
+select create_job((:'p37'::uuid[])[1], 'repair', '昼前', 'scheduled', (:'today'::date + 8 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 8 + time '11:30') at time zone 'Asia/Tokyo') as l37 \gset
+reset role; update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id = :'l37';
+update jobs set status = 'cancelled' where location_id = (:'p37'::uuid[])[1] and kind = 'inspection';
+insert into jobs (company_id, location_id, kind, title, status, priority, window_start, window_end, due_at, created_at)
+  select company_id, id, 'inspection', '古い点検', 'open', 'scheduled', now() - interval '20 days', now() - interval '20 days' + interval '1 hour', now() - interval '20 days', now() - interval '30 days' from locations where id = (:'p37'::uuid[])[1] returning id as o37 \gset
+set role authenticated;
+select plan_inspections((:'p37'::uuid[])[1:1], :'today'::date + 8, '09:00', :'vana') as q37 \gset
+select pg_temp.ok('plan: lunch stays free after a busy morning', (:'q37'::jsonb->'visits'->0->>'start')::timestamptz = (:'today'::date + 8 + time '13:00') at time zone 'Asia/Tokyo', :'q37');
+select pg_temp.ok('plan: says which old visit it moves', (:'q37'::jsonb->'visits'->0->>'was')::date = (now() at time zone 'Asia/Tokyo')::date - 20);
+select plan_inspections((:'p37'::uuid[])[1:1], :'today'::date + 8, '09:00', :'vana', true);
+select pg_temp.ok('plan: the old visit moves, no second one appears', (select count(*) = 1 and bool_and(id = :'o37' and status = 'assigned' and job_day(j) = :'today'::date + 8) from jobs j where location_id = (:'p37'::uuid[])[1] and kind = 'inspection' and status <> 'cancelled'));
+do $$ begin perform plan_inspections((select array_agg(location_id) from jobs where title = '古い点検'), (now() at time zone 'Asia/Tokyo')::date + 9); perform pg_temp.ok('plan: refusal names the date', false);
+exception when others then perform pg_temp.ok('plan: refusal names the date', sqlerrm like '%月%日に点検の予定があります', sqlerrm); end $$;
+reset role;
+begin;
+insert into vehicles (company_id, name) select company_id, '二台目' from members where user_id = :A returning id as v2 \gset
+insert into checks (company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, detector_id, created_at)
+  select company_id, :'v2', driver_id, 'pre', checked_at, 0, detector_id, created_at from checks where vehicle_id = :'vana' and driver_id = :B and kind = 'pre' order by checked_at desc limit 1;
+set role authenticated;
+select create_job((:'p37'::uuid[])[2], 'repair', '同じ時間', 'scheduled', (:'today'::date + 8 + time '10:00') at time zone 'Asia/Tokyo', (:'today'::date + 8 + time '11:00') at time zone 'Asia/Tokyo') as c38 \gset
+select coalesce((select v->>'clash' from jsonb_array_elements(vans_for_job(:'c38')) v where v->>'vehicle' = '二台目'), 'none') as d38 \gset
+rollback; reset role;
+select pg_temp.ok('coming days: the same driver on another van clashes too', :'d38' <> 'none', :'d38');
+
 -- left over from an earlier day (reviewer, cycle 4), and coming days (0038)
 select pg_temp.as_user(:A); set role authenticated;
 select create_job((select id from locations where kind is not null order by name limit 1), 'emergency', '夜の緊急', 'emergency') as n36 \gset
@@ -685,6 +711,24 @@ select create_job((select id from locations where kind is not null order by name
 select pg_temp.ok('vans: a clash on that day is named and put last', (select v->>'clash' is not null and (v->>'n')::int > 0 from jsonb_array_elements(vans_for_job(:'f38')) v where v->>'vehicle_id' = :'vana'), vans_for_job(:'f38')::text);
 select pg_temp.as_user(:C);
 select pg_temp.ok('vans: another company cannot', pg_temp.fails(format('select vans_for_job(%L)', :'f38')));
+reset role;
+
+-- 0039: a whole coming day
+select pg_temp.as_user(:A); set role authenticated;
+select create_job((select id from locations where external_id = 'P1'), 'repair', '一括' || g, 'scheduled', (:'today'::date + 6 + time '09:00' + make_interval(mins => 30 * g)) at time zone 'Asia/Tokyo',
+  (:'today'::date + 6 + time '10:00' + make_interval(mins => 30 * g)) at time zone 'Asia/Tokyo') from generate_series(1, 4) g;
+select assign_day(:'today'::date + 6) as p39 \gset
+select pg_temp.ok('day plan: every visit is placed or listed as left', jsonb_array_length(:'p39'::jsonb->'assigned') + jsonb_array_length(:'p39'::jsonb->'left') = 4 and jsonb_array_length(:'p39'::jsonb->'assigned') > 0, :'p39');
+select pg_temp.ok('day plan: looking changes nothing', (select bool_and(status = 'open' and vehicle_id is null) from jobs where title like '一括%'));
+select assign_day(:'today'::date + 6, true) as s39 \gset
+select pg_temp.ok('day plan: saving does what was shown', (:'s39'::jsonb->'assigned') = (:'p39'::jsonb->'assigned') and (select count(*) from jobs where title like '一括%' and status = 'assigned') = jsonb_array_length(:'p39'::jsonb->'assigned'));
+select pg_temp.ok('day plan: no van is in two places', not exists (select 1 from jobs a join jobs b on a.vehicle_id = b.vehicle_id and a.id < b.id and a.title like '一括%' and b.title like '一括%'
+  where tstzrange(a.window_start, a.window_end) && tstzrange(b.window_start, b.window_end)));
+select pg_temp.ok('day plan: not for today', pg_temp.fails(format('select assign_day(%L)', :'today'::date)));
+select pg_temp.as_user(:B);
+select pg_temp.ok('day plan: a driver cannot', pg_temp.fails(format('select assign_day(%L)', :'today'::date + 6)));
+select pg_temp.as_user(:C);
+select pg_temp.ok('day plan: another company sees none of it', (select jsonb_array_length(x->'assigned') + jsonb_array_length(x->'left') = 0 from assign_day(:'today'::date + 6) x));
 reset role;
 
 -- ================= result =================
