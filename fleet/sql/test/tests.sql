@@ -667,6 +667,8 @@ update jobs set created_at = (:'today'::date - 1 + time '23:40') at time zone 'A
 update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id in (:'n36', :'d36');
 select pg_temp.as_user(:B); set role authenticated;
 select pg_temp.ok('left over: last night''s emergency is in the driver''s app today', my_jobs(:'today')::text like '%夜の緊急%' and my_jobs(:'today'::date - 1)::text like '%夜の緊急%' and my_jobs(:'today'::date + 1)::text not like '%夜の緊急%');
+-- Every field the iPhone app reads: a later file once nearly replaced 0020's my_jobs with an older copy.
+select pg_temp.ok('my_jobs: carries every field the app reads', (select bool_and(x ?& array['id','kind','kind_ja','priority','title','status','window_start','window_end','due_at','arrived_at','arrived_how','finished_at','result_note','parts','signed_by','site','customer','address','phone','access_note','open_hours','lon','lat','equipment','model','serial','equipment_id','installed_on','photos','signature_path','report_path','last_visit','history']) from jsonb_array_elements(my_jobs(:'today')) x));
 select pg_temp.ok('left over: and announced, with its date', exists (select 1 from my_instructions() where body like '作業が入りました：【緊急】%月%日 23:40%（夜の緊急）'), (select string_agg(body, '|') from my_instructions()));
 select pg_temp.ok('notice: a visit with only a deadline says the day', exists (select 1 from my_instructions() where body like '作業が入りました：%月%日 17:00まで %（翌日まで）'));
 select pg_temp.as_user(:A);
