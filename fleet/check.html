@@ -94,11 +94,11 @@ async function boot() {
 }
 async function reload() {
   const y = new Date(Date.now() - 864e5).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-  const [mem, v, d, b, pb] = await Promise.all([sb.from("members").select("user_id, display_name, role, active"), sb.from("vehicles").select("id, name, locked_reason"),
+  const [mem, v, d, b, pb] = await Promise.all([sb.from("members").select("user_id, display_name, role, active"), sb.from("vehicles").select("*"),
     sb.from("detectors").select("id, name, kind, retired_on"), sb.rpc("day_board", { p_day: today() }), sb.rpc("day_board", { p_day: y })]);
   const vanNo = n => parseInt(String(n).replace(/\D/g, "")) || 999;
   drivers = (mem.data || []).filter(x => x.role === "driver" && x.active !== false);
-  vans = (v.data || []).sort((a, z) => vanNo(a.name) - vanNo(z.name));
+  vans = (v.data || []).filter(x => !x.retired_on).sort((a, z) => vanNo(a.name) - vanNo(z.name));
   dets = (d.data || []).filter(x => !x.retired_on).sort((a, z) => (a.kind === "office" ? 0 : 1) - (z.kind === "office" ? 0 : 1));
   board = b.data || []; prevBoard = pb.data || [];
   confirmers = demo ? [{ user_id: me.user_id, name: "佐藤 一郎", role: "安全運転管理者" }, { user_id: "x2", name: "高橋 誠", role: "副安全運転管理者" }]

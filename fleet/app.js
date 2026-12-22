@@ -64,35 +64,35 @@ const api0 = {
   async board() { const { data, error } = await sb.rpc("day_board", { p_day: day }); if (error) throw error; return (data || []).sort(byVan); },
   async depot() { if (!live) return D.depot; const { data } = await sb.rpc("my_depot"); return Array.isArray(data) ? data : D.depot; },
   async approve(id) { if (!live) return; const { error } = await sb.rpc("approve_report", { report_id: id }); if (error) throw error; },
-  async stats(from, to) { if (!live) return []; const { data } = await sb.rpc("van_stats", { p_from: from, p_to: to }); return data || []; },
-  async alerts() { if (!live) return D.alerts.filter(a => !a.done); const { data } = await sb.from("alerts").select("*").is("resolved_at", null).order("created_at", { ascending: false }); return data || []; },
+  async stats(from, to) { if (!live) return []; const { data, error } = await sb.rpc("van_stats", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
+  async alerts() { if (!live) return D.alerts.filter(a => !a.done); const { data, error } = await sb.from("alerts").select("*").is("resolved_at", null).order("created_at", { ascending: false }); if (error) throw error; return data || []; },
   async tracks() {
     if (!live) return D.tracks.map(t => ({ ...t, points: t.points.map(p => [p.t, p.lon, p.lat, p.v]) }));
-    const { data } = await sb.rpc("day_tracks", { p_day: day }); return (data || []).map(t => ({ ...t, points: t.points || [] }));
+    const { data, error } = await sb.rpc("day_tracks", { p_day: day }); if (error) throw error; return (data || []).map(t => ({ ...t, points: t.points || [] }));
   },
-  async speed() { if (!live) return D.speed_events; const { data } = await sb.rpc("day_speed_events", { p_day: day }); return data || []; },
-  async vehicles() { const { data } = await sb.from("vehicles").select("*"); return (data || []).sort(byVan); },
-  async vanDays(from, to) { const { data } = await sb.rpc("van_days", { p_from: from, p_to: to }); return data || []; },
-  async spots(from, to) { const { data } = await sb.rpc("park_spots", { p_from: from, p_to: to }); return data || []; },
-  async plans(from, to) { const { data } = await sb.rpc("route_plans_list", { p_from: from, p_to: to }); return data || []; },
-  async plan(v, d) { const { data } = await sb.rpc("route_plan_detail", { p_vehicle: v, p_day: d }); return data; },
-  async compliance() { const { data } = await sb.rpc("compliance_due"); return data || []; },
+  async speed() { if (!live) return D.speed_events; const { data, error } = await sb.rpc("day_speed_events", { p_day: day }); if (error) throw error; return data || []; },
+  async vehicles() { const { data, error } = await sb.from("vehicles").select("*"); if (error) throw error; return (data || []).sort(byVan); },
+  async vanDays(from, to) { const { data, error } = await sb.rpc("van_days", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
+  async spots(from, to) { const { data, error } = await sb.rpc("park_spots", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
+  async plans(from, to) { const { data, error } = await sb.rpc("route_plans_list", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
+  async plan(v, d) { const { data, error } = await sb.rpc("route_plan_detail", { p_vehicle: v, p_day: d }); if (error) throw error; return data; },
+  async compliance() { const { data, error } = await sb.rpc("compliance_due"); if (error) throw error; return data || []; },
   async pending(from, to) { const { data, error } = await sb.rpc("pending_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async confirmMany(ids, method) { const { data, error } = await sb.rpc("confirm_checks", { ids, p_method: method }); if (error) throw error; return data; },
-  async missing(from, to) { await sb.rpc("raise_missing_post_alerts"); const { data } = await sb.rpc("missing_post_checks", { p_from: from, p_to: to }); return data || []; },
+  async missing(from, to) { await sb.rpc("raise_missing_post_alerts"); const { data, error } = await sb.rpc("missing_post_checks", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async book(month) { return readBook(sb, month); },
   async correct(id, field, value, reason) { const { error } = await sb.rpc("correct_check", { p_check: id, p_field: field, p_value: value, p_reason: reason }); if (error) throw error; },
-  async detectors() { const { data } = await sb.from("detectors").select("*").is("retired_on", null); return (data || []).sort((a, b) => (a.kind === "office" ? 0 : 1) - (b.kind === "office" ? 0 : 1) || vanNo(a.name) - vanNo(b.name) || a.name.localeCompare(b.name, "ja")); },
-  async detectorUses(id) { const { data } = await sb.rpc("detector_uses", { p_detector: id }); return data || 0; },
+  async detectors() { const { data, error } = await sb.from("detectors").select("*").is("retired_on", null); if (error) throw error; return (data || []).sort((a, b) => (a.kind === "office" ? 0 : 1) - (b.kind === "office" ? 0 : 1) || vanNo(a.name) - vanNo(b.name) || a.name.localeCompare(b.name, "ja")); },
+  async detectorUses(id) { const { data, error } = await sb.rpc("detector_uses", { p_detector: id }); if (error) throw error; return data || 0; },
   async addDetector(d) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("detectors").insert({ ...d, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async detectorChecked(id) { const { error } = await sb.from("detectors").update({ checked_on: localDay() }).eq("id", id); if (error) throw error; },
-  async managers() { const { data } = await sb.from("safety_managers").select("*").is("ended_on", null).order("appointed_on"); return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
+  async managers() { const { data, error } = await sb.from("safety_managers").select("*").is("ended_on", null).order("appointed_on"); if (error) throw error; return (data || []).sort((a, b) => (a.role === "manager" ? 0 : 1) - (b.role === "manager" ? 0 : 1)); },
   async addManager(m) { const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("safety_managers").insert({ ...m, company_id: me.company_id, office_id: me.office_id }); if (error) throw error; },
   async endManager(id) { const { error } = await sb.from("safety_managers").update({ ended_on: localDay() }).eq("id", id); if (error) throw error; },
   async setMyName(n) { const { error } = await sb.rpc("set_my_name", { p_name: n }); if (error) throw error; },
   async setActive(u, on) { const { error } = await sb.rpc("set_member_active", { p_user: u, p_active: on }); if (error) throw error; },
   async createInvite(n) { const { data, error } = await sb.rpc("create_invite", { p_name: n }); if (error) throw error; return data; },
-  async holidays() { const { data } = await sb.from("company_holidays").select("day, name").gte("day", localDay()).order("day").limit(40); return data || []; },
+  async holidays() { const { data, error } = await sb.from("company_holidays").select("day, name").gte("day", localDay()).order("day").limit(40); if (error) throw error; return data || []; },
   async addHoliday(day, name) { const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("company_holidays").insert({ company_id: me.company_id, day, name }); if (error) throw error; },
   async delHoliday(day) { const { error } = await sb.from("company_holidays").delete().eq("day", day); if (error) throw error; },
   async checkRule() { const { data, error } = await sb.rpc("check_rule"); if (error) throw error; return data; },
@@ -105,16 +105,21 @@ const api0 = {
   async speedRule() { const { data, error } = await sb.rpc("speed_rule"); if (error) throw error; return data || { margin_kmh: 10, min_seconds: 10 }; },
   async setSpeedRule(m, sec) { const { data, error } = await sb.rpc("set_speed_rule", { p_margin_kmh: m, p_min_seconds: sec }); if (error) throw error; return data; },
   async addJpHolidays() { const { data, error } = await sb.rpc("add_japan_holidays"); if (error) throw error; return data; },
-  async incidents(from, to) { const { data } = await sb.rpc("incident_list", { p_from: from, p_to: to }); return data || []; },
+  async incidents(from, to) { const { data, error } = await sb.rpc("incident_list", { p_from: from, p_to: to }); if (error) throw error; return data || []; },
   async reviewIncident(id, note) { const { error } = await sb.rpc("review_incident", { p_id: id, p_note: note }); if (error) throw error; },
-  async team() { if (!live) return D.members; const { data } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status, location_consent_at").order("display_name"); const R = { admin: 0, manager: 1, driver: 2 }; return (data || []).sort((a, b) => (a.active === false) - (b.active === false) || (R[a.role] ?? 3) - (R[b.role] ?? 3)); },
+  async team() { if (!live) return D.members; const { data, error } = await sb.from("members").select("user_id, display_name, role, active, left_on, location_status, location_consent_at").order("display_name"); if (error) throw error; const R = { admin: 0, manager: 1, driver: 2 }; return (data || []).sort((a, b) => (a.active === false) - (b.active === false) || (R[a.role] ?? 3) - (R[b.role] ?? 3)); },
   async setRole(uid, role) { if (!live) { D.members.find(m => m.user_id === uid).role = role; return; } const { error } = await sb.from("members").update({ role }).eq("user_id", uid); if (error) throw error; },
   async addVehicle(v) {
     const inks = ["#2F6FD6", "#E07A2C", "#2E9A5E", "#3F7F7F", "#0EA5B7", "#D946A6", "#C9A227", "#5B6B7F", "#84A31A", "#9A5B2E", "#E8608A", "#1E3A8A"];
     if (!live) { D.vehicles.push({ id: "v" + Date.now(), ink: inks[D.vehicles.length % inks.length], ...v }); return; }
-    const { data: me } = await sb.from("members").select("company_id, office_id").single();
+    const { data: me } = await sb.from("members").select("company_id, office_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single();
     const { count } = await sb.from("vehicles").select("id", { count: "exact", head: true });
     const { error } = await sb.from("vehicles").insert({ ...v, company_id: me.company_id, office_id: me.office_id, ink: inks[(count || 0) % inks.length] }); if (error) throw error;
+  },
+  async updateVehicle(id, v) {
+    if (!live) { Object.assign(D.vehicles.find(x => x.id === id), v); return; }
+    const { data, error } = await sb.from("vehicles").update(v).eq("id", id).select("id"); if (error) throw error;
+    if (!data?.length) throw new Error("車両を更新できませんでした");
   },
   async resolve(alert, note, unlock, method, coach) {
     if (!live) { alert.done = true; if (unlock) { const b = D.board.find(b => b.vehicle_id === alert.vehicle_id); if (b) b.locked_reason = null; } return; }
@@ -285,6 +290,7 @@ $("chips").addEventListener("click", e => {
   chips(); renderToday(); drawMap(); fit();
   if (e.detail === 0) $("chips").querySelector(".chip.on")?.focus();   // keyboard pick: focus stays in the toolbar
 });
+let alertsBad = false;   // the alert list could not be read: never say "all clear" then
 let alerts = [], vans = [], todayJobs = [];
 // Alerts lead with the person, then the van: the manager calls a person, and the same person
 // may be in a different van tomorrow. "7号車 海岸通り…" becomes "伊藤 大輔（7号車）海岸通り…".
@@ -326,11 +332,14 @@ function renderToday() {
   $("todo").hidden = board.length > 0;
   $("daytitle").textContent = isToday() ? "今日の運行" : `${md(day)}の運行`;
   $("finding").innerHTML = !board.length ? "まだ車両が登録されていません。車両を追加すると、地図と点検表が表示されます。"
+    : alertsBad ? "<b>アラートを読み込めませんでした。</b>"
     : alc ? `<b>${esc(alc.title)}</b>`
     : todayJobs.some(j => j.status === "open" && j.kind === "emergency") ? `<b>緊急修理の手配が必要です。</b>　${esc(todayJobs.find(j => j.status === "open" && j.kind === "emergency").site)}`
     : needs.length ? `<b>${needs.length}件の確認待ち</b>　${esc(needs[0].title)}`
     : !isToday() ? `稼働 ${n}台・休み ${resting}台・走行 ${km.toFixed(1)} km`
     : late.length && jstHour() >= 9 ? `<b>運転前チェック未実施: ${late.map(b => esc(b.vehicle)).join("、")}</b>`
+    : late.length ? `運転前チェック ${checked} / ${n}台`
+    : !n ? "本日は全車両が休みです。"
     : `本日のチェックはすべて異常ありません。${resting ? `休み ${resting}台。` : ""}`;
   const rollRow = rollN ? `<div><div><b>点呼の確認待ち ${rollN}件</b><p>運転前・運転後のアルコールチェックに、安全運転管理者の確認が必要です。</p></div><a class="btn" href="#roll">確認する</a></div>` : "";
   // Service: visits with no van, and visits about to miss their window
@@ -339,7 +348,7 @@ function renderToday() {
   const jobRow = (jOpen.length ? `<div><div><b>${em ? `緊急修理が未手配：${esc(em.site)}` : `手配が必要な作業 ${jOpen.length}件`}</b><p>${em ? `${hm(em.created_at)} 受付・${esc(em.title)}${jOpen.length > 1 ? `・ほか${jOpen.length - 1}件` : ""}` : jOpen.slice(0, 2).map(j => esc(j.site)).join("、")}</p></div><a class="btn" href="#jobs">手配する</a></div>` : "")
     + (jRisk.length ? `<div><div><b>${lateText(jt)}</b><p>${jRisk.slice(0, 2).map(j => `${esc(j.vehicle || "")} ${esc(j.site)}（${hm(j.window_end || j.due_at)}まで）`).join("、")}</p></div><a class="btn ghost" href="#jobs">詳細</a></div>` : "");
   $("alerts").innerHTML = jobRow + rollRow + (needs.length ? needs.map(a => `<div><div><b>${esc(personTitle(a))}</b><p>${esc(a.body)}</p></div><button class="btn${a.kind === "alcohol" ? "" : " ghost"}" data-i="${alerts.indexOf(a)}">確認する</button></div>`).join("")
-    : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
+    : alertsBad ? `<p class="empty">アラートを読み込めませんでした。ページを再読み込みしてください。</p>` : rollN || jobRow ? "" : `<p class="empty">確認待ちはありません。</p>`);
   $("dues").innerHTML = dues.length ? dues.slice(0, 5).map(d => `<div><div><b><span class="van" style="background:${esc(d.v.ink)}"></span>${esc(d.v.name)}　${d.label}</b><p>${d.date ? (d.n < 0 ? `${md(d.date)}・${-d.n}日超過` : `${md(d.date)}まで・あと${d.n}日`) : "使用上限が近づいています"}</p></div><a class="go" href="${d.href || "#vehicles"}" aria-label="${d.href === "#team" ? "メンバー" : d.href === "#settings" ? "設定" : d.href === "#records" ? "記録簿" : "車両"}で開く">›</a></div>`).join("")
     : `<p class="empty">${n ? "30日以内に期限を迎えるものはありません。" : "車両を追加すると、車検・点検・保険の期限がここに表示されます。"}</p>`;
   $("boardcount").textContent = board.length ? `${board.length}台` : "";
@@ -394,13 +403,15 @@ $("cform").addEventListener("submit", async e => {
 });
 
 const dayLabel = () => { $("daytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); };
-function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; dayLabel(); sel = null; $("replay").hidden = true; cut = Infinity; loadToday().then(() => setTimeout(fit, 50)); }
+function setDay(d) { day = d > localDay() ? localDay() : d; $("day").value = day; dayLabel(); sel = null; $("replay").hidden = true; cut = Infinity; refreshToday().then(() => setTimeout(fit, 50)); }
 $("day").addEventListener("change", e => e.target.value && setDay(e.target.value));
 $("dtoday").addEventListener("click", () => setDay(localDay()));
 const shift = n => setDay(addDays(day, n));
 $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListener("click", () => shift(1));
 async function loadToday() {
-  [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts(), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
+  if (day > localDay()) { day = localDay(); $("day").value = day; dayLabel(); }   // 作業 can be on a coming day
+  [board, alerts, tracks, speed, vans, comp, todayJobs] = await Promise.all([api.board(), api.alerts().then(x => { alertsBad = false; return x; }, () => { alertsBad = true; return []; }), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => [])]);
+  vans = vans.filter(v => !v.retired_on);
   rollBadge();
   if (isToday()) jobBadge(todayJobs);
   chips(); renderToday(); drawMap(); setupCard().catch(() => {});
@@ -458,11 +469,13 @@ $("crform").addEventListener("submit", async e => {
   try { const r = await api.setCheckRule({ win: +$("cwin").value, remind: +$("cremind").value, esc: +$("cesc").value, post: $("cpost").value, keep: +$("ckeep").value }); WIN = r?.confirm_window_min ?? +$("cwin").value; b.textContent = "保存しました"; setTimeout(() => { b.textContent = "保存"; }, 1600); }
   catch (err) { alertErr(err); } finally { b.disabled = false; }
 });
+let allVans = [], editVan = null;
 async function loadVehicles() {
-  const vs = await api.vehicles();
+  const all = await api.vehicles(), vs = all.filter(v => !v.retired_on);
+  allVans = all;
   $("dvan").innerHTML = vs.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
-  const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・あと${n}日</span>` : md(s); };
-  $("vtable").tBodies[0].innerHTML = (vs.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${due(v.shaken_due)}</td><td data-l="定期点検">${due(v.periodic_inspection_due)}</td><td data-l="保険">${due(v.insurance_due)}</td><td data-l="状態">${v.locked_reason ? `<span class="pill">ロック中</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="6"><p class="empty">まだ車両が登録されていません。「車両を追加」から登録してください。</p></td></tr>`);
+  const due = s => { if (!s) return `<span class="mut">—</span>`; const n = daysTo(s); return n <= 30 ? `<span class="pill">${md(s)}・${n < 0 ? `${-n}日超過` : `あと${n}日`}</span>` : md(s); };
+  $("vtable").tBodies[0].innerHTML = (all.map(v => `<tr><td data-l="車両"><span class="van" style="background:${esc(v.ink)}"></span>${esc(v.name)}</td><td data-l="ナンバー">${esc(v.plate || "")}</td><td data-l="車検">${v.retired_on ? "" : due(v.shaken_due)}</td><td data-l="定期点検">${v.retired_on ? "" : due(v.periodic_inspection_due)}</td><td data-l="保険">${v.retired_on ? "" : due(v.insurance_due)}</td><td data-l="状態">${v.retired_on ? `<span class="mut">使用終了 ${md(v.retired_on)}</span>` : v.locked_reason ? `<span class="pill">ロック中</span>` : ""}</td><td><button class="btn ghost sm" type="button" data-v="${esc(v.id)}" aria-label="${esc(v.name)}を編集">編集</button></td></tr>`).join("") || `<tr><td colspan="7"><p class="empty">まだ車両が登録されていません。「車両を追加」から登録してください。</p></td></tr>`);
 }
 let recs = [];
 const KIND = { pre: "運転前", post: "運転後" }, METH = { in_person: "対面", remote_video: "ビデオ通話", remote_phone: "電話" };
@@ -700,8 +713,27 @@ $("licform").addEventListener("submit", async e => { e.preventDefault();
   try { await api.setLicence(licUser, { number: num || null, cls: $("lclass").value, expires: $("lexp").value, checked: $("lchk").value }); $("licdlg").close(); loadTeam(); } catch (err) { alertErr(err); } });
 $("vform").addEventListener("submit", async e => {
   e.preventDefault();
-  const v = { name: $("vname").value.trim(), plate: $("vplate").value.trim() || null, shaken_due: $("vshaken").value || null, periodic_inspection_due: $("vperiodic").value || null };
-  try { await api.addVehicle(v); e.target.reset(); e.target.closest("dialog").close(); loadVehicles(); } catch (err) { alertErr(err); }
+  const dlg = e.target.closest("dialog"), name = $("vname").value.trim();
+  $("verr").textContent = "";
+  if (allVans.some(x => x.id !== editVan && !x.retired_on && x.name === name)) { $("verr").textContent = `「${name}」はすでに登録されています。`; return; }
+  const v = { name, plate: $("vplate").value.trim() || null, shaken_due: $("vshaken").value || null, periodic_inspection_due: $("vperiodic").value || null, insurance_due: $("vins").value || null };
+  try { await (editVan ? api.updateVehicle(editVan, v) : api.addVehicle(v)); e.target.reset(); dlg.close(); await loadVehicles(); } catch (err) { $("verr").textContent = "保存できませんでした。" + err.message; }
+});
+function openVan(v) {
+  editVan = v?.id || null;
+  $("vform").reset(); $("verr").textContent = "";
+  $("vdlgt").textContent = v ? `${v.name}を編集` : "車両を追加"; $("vsave").textContent = v ? "保存" : "追加";
+  $("vname").value = v?.name || ""; $("vplate").value = v?.plate || "";
+  $("vshaken").value = v?.shaken_due || ""; $("vperiodic").value = v?.periodic_inspection_due || ""; $("vins").value = v?.insurance_due || "";
+  $("vretire").hidden = !v; $("vretire").textContent = v?.retired_on ? "使用を再開" : "使用終了にする";
+  $("vdlg").showModal();
+}
+$("vadd").addEventListener("click", () => openVan(null));
+$("vtable").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b) openVan(allVans.find(v => v.id === b.dataset.v)); });
+$("vretire").addEventListener("click", async () => {
+  const v = allVans.find(x => x.id === editVan); if (!v) return;
+  if (!v.retired_on && !confirm(`${v.name}を使用終了にしますか？ドライバーのアプリと今日の運行に表示されなくなります（記録は残ります）。`)) return;
+  try { await api.updateVehicle(v.id, { retired_on: v.retired_on ? null : localDay() }); $("vdlg").close(); await loadVehicles(); } catch (err) { $("verr").textContent = "保存できませんでした。" + err.message; }
 });
 // ---------- invites, 氏名, holidays, incidents ----------
 $("iform").addEventListener("submit", async e => { e.preventDefault();
@@ -925,10 +957,11 @@ Object.assign(api0, {
     return Object.fromEntries((data || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])); },
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
+  async cancelJob(id) { if (!live) return; const { error } = await sb.rpc("cancel_job", { p_job: id }); if (error) throw error; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
-  async sites() { const { data } = await sb.rpc("site_list"); return data || []; },
+  async sites() { const { data, error } = await sb.rpc("site_list"); if (error) throw error; return data || []; },
   async site(id) { const { data, error } = await sb.rpc("site_detail", { p_location: id }); if (error) throw error; return data; },
-  async svcStats(from, to) { const { data } = await sb.rpc("service_stats", { p_from: from, p_to: to }); return data || {}; }
+  async svcStats(from, to) { const { data, error } = await sb.rpc("service_stats", { p_from: from, p_to: to }); if (error) throw error; return data || {}; }
 });
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // One count for 今日, 作業 and the badge: no van yet, past its time, or likely to be late. Each job is in one group only.
@@ -1019,7 +1052,7 @@ async function showJob(id) {
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
-    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
+    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}${["open", "assigned"].includes(j.status) ? `<button class="btn ghost sm" data-cancel>作業を取り消す</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
         ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : `${hm(j.window_start)}–${hm(j.window_end)}`)}
@@ -1075,6 +1108,11 @@ $("jlist").addEventListener("click", e => { const b = e.target.closest("[data-j]
 $("jdetail").addEventListener("click", async e => {
   const s = e.target.closest("[data-site]"); if (s) { siteSel = s.dataset.site; return; }
   // 到着予定リンク: one link per job; the customer sees status and a rough time, never the map.
+  if (e.target.closest("[data-cancel]")) {
+    const j = jobs.find(x => x.id === jsel); if (!j || !confirm(`${j.site}の作業を取り消しますか？元に戻せません。`)) return;
+    try { await api.cancelJob(j.id); jsel = null; await loadJobs(); $("jfinding").innerHTML = `<b class="okb">${esc(j.site)}の作業を取り消しました。</b>`; } catch (err) { alertErr(err); }
+    return;
+  }
   if (e.target.closest("[data-share]")) {
     try { const tok = await api.shareJob(jsel), url = new URL(tok === "demo" ? "eta.html?demo" : `eta.html#${tok}`, location.href).href;
       await navigator.clipboard.writeText(url).catch(() => {});
@@ -1088,9 +1126,9 @@ $("jdetail").addEventListener("click", async e => {
         $("jfinding").innerHTML = `<b class="okb">${esc(r.vehicle)}に手配しました。</b>　${esc(r.driver || "")}さんのiPhoneに通知されます。`; }
   catch (err) { a.disabled = false; a.textContent = "手配する"; alertErr(err); }
 });
-const jdayLabel = () => { $("jdaytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); $("jnext").disabled = day >= localDay(); $("jtitle").textContent = day === localDay() ? "今日の作業と手配" : `${md(day)}の作業`; };
+const jdayLabel = () => { $("jdaytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); $("jtitle").textContent = day === localDay() ? "今日の作業と手配" : `${md(day)}の作業`; };
 $("jprev").addEventListener("click", () => { day = addDays(day, -1); jsel = null; loadJobs(); });
-$("jnext").addEventListener("click", () => { day = addDays(day, 1) > localDay() ? localDay() : addDays(day, 1); jsel = null; loadJobs(); });
+$("jnext").addEventListener("click", () => { day = addDays(day, 1); jsel = null; loadJobs(); });
 async function loadJobs() {
   jdayLabel();
   [jobs, board] = await Promise.all([api.dayJobs(day), api.board()]);
@@ -1310,16 +1348,20 @@ function route() {
   // Loading: a thin bar under the top bar. Error: a line in the view with a retry, never a blank page.
   const sec = $("v-" + v); sec.querySelector(".loaderr")?.remove();
   document.body.classList.add("busy");
-  views[v]().catch(err => {
+  views[v]().catch(err => loadFailed(sec, err)).finally(() => document.body.classList.remove("busy"));
+  if (v === "today" && map) setTimeout(() => map.resize(), 0);
+  if (v === "jobs" && jmap) setTimeout(() => jmap.resize(), 0);
+}
+function loadFailed(sec, err) {
     console.error(err);
+    if (sec.querySelector(".loaderr")) return;
     const p = document.createElement("p"); p.className = "loaderr";
     p.innerHTML = `読み込めませんでした。通信状況やログイン状態をご確認ください。<button class="btn ghost">もう一度</button>`;
     p.querySelector("button").onclick = route;
     sec.prepend(p);
-  }).finally(() => document.body.classList.remove("busy"));
-  if (v === "today" && map) setTimeout(() => map.resize(), 0);
-  if (v === "jobs" && jmap) setTimeout(() => jmap.resize(), 0);
 }
+// 今日 refreshed by the clock, a new alert or another day: a failure shows the same line, a success clears it.
+const refreshToday = () => loadToday().then(() => $("v-today").querySelector(".loaderr")?.remove(), err => loadFailed($("v-today"), err));
 // Opening 今日 (or coming back to it after a step) checks the setup steps again (registered before route).
 addEventListener("hashchange", () => { if (!location.hash || location.hash === "#today") setupCard.at = 0; });
 addEventListener("hashchange", route);
@@ -1359,8 +1401,8 @@ async function start() {
   api.checkRule().then(r => { if (r?.confirm_window_min) WIN = r.confirm_window_min; }).catch(() => {});
   makeMap(); route(); setTimeout(fit, 400);
   tick(); setInterval(tick, 30000);
-  setInterval(() => { if ((!location.hash || location.hash === "#today") && isToday()) loadToday(); }, 60000);
-  if (live) sb.channel("alerts").on("postgres_changes", { event: "INSERT", schema: "public", table: "alerts" }, () => loadToday()).subscribe();
+  setInterval(() => { if ((!location.hash || location.hash === "#today") && isToday()) refreshToday(); }, 60000);
+  if (live) sb.channel("alerts").on("postgres_changes", { event: "INSERT", schema: "public", table: "alerts" }, () => refreshToday()).subscribe();
 }
 
 if (!live) { $("demo-note").hidden = false; $("demo-note").textContent = "config.js にサーバーの設定がありません。"; }
@@ -1449,7 +1491,7 @@ else {
   document.getElementById("pinform").addEventListener("submit", async e => { e.preventDefault();
     try { const r = await api.setPin(document.getElementById("pin").value, document.getElementById("pinold").value);
       if (r && r !== "ok") { document.getElementById("pinrule").textContent = r === "locked" ? "ロック中のため変更できません。パスワードでログインし直してから設定してください。" : "今の暗証番号が違います。"; return; }
-      e.target.reset(); show(); } catch (err) { alertErr(err); } });
+      e.target.reset(); show(); } catch (err) { document.getElementById("pinrule").textContent = err.message; } });
 }
 
 // 乗り換え: vans, or customer sites with their machines, from a CSV (Excel or the old service's export).

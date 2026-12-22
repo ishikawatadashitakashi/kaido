@@ -133,17 +133,19 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </section>
 
  <section id="v-vehicles" class="view" hidden>
-  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" data-open="vdlg">車両を追加</button></div></div>
+  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" id="vadd">車両を追加</button></div></div>
   <dialog id="vdlg"><form id="vform">
-   <h2>車両を追加</h2>
+   <h2 id="vdlgt">車両を追加</h2>
    <label>車両名<input id="vname" placeholder="12号車" required></label>
    <label>ナンバー<input id="vplate" placeholder="品川 480 あ 12-34"></label>
    <label>車検<input id="vshaken" type="date"></label>
    <label>定期点検<input id="vperiodic" type="date"></label>
-   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
+   <label>保険<input id="vins" type="date"></label>
+   <p id="verr" class="err" role="alert"></p>
+   <div class="row end"><button class="btn ghost" type="button" id="vretire" hidden>使用終了にする</button><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="vsave">追加</button></div>
   </form>
  </dialog>
-  <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th><th></th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-settings" class="view" hidden>
@@ -290,7 +292,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn">招待コードを作る</button></div>
   </form>
  </dialog>
-  <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
+  <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合はサポートにご連絡ください（新しいコードに変更します）。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
   <div class="scroll"><table id="ttable" class="stack"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div><button class="btn ghost" type="button" data-open="mdlg">選任を登録</button></div>
   <dialog id="mdlg"><form id="mform">
@@ -405,6 +407,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=33"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=63"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>
