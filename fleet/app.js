@@ -1290,7 +1290,7 @@ const EXPORTS = {
   async trainings() { const r = await api.trainings();
     return [`safety-coaching_${localDay()}.csv`, r.length, "件", [["実施日", "内容", "メモ", "参加者", "記録者"], ...r.map(t => [t.held_on, t.topic, t.note, (t.attendees || []).map(a => a.name).join("、"), t.created_name])]]; }
 };
-$("exports").addEventListener("click", async e => {
+$("exportcard").addEventListener("click", async e => {
   const b = e.target.closest("button[data-exp]"); if (!b) return;
   b.disabled = true; $("expmsg").textContent = "読み込んでいます…";
   try { const [name, n, unit, rows] = await EXPORTS[b.dataset.exp]();

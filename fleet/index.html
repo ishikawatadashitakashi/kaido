@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=47" rel="stylesheet">
+<link href="style.css?v=48" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -200,7 +200,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   </form>
   <details class="more" id="hbox"><summary id="hsum">休日</summary><div class="list" id="hlist"></div></details>
    <div class="title sec"><div><h2>データの書き出し</h2><details class="tip"><summary aria-label="説明"></summary><p>車両・顧客・作業・指導記録をCSVで保存できます。車両と顧客のCSVは「CSVから取り込む」でそのまま読み込めるので、新しい現場・車両の追加や、住所・期限の更新に使えます（現場の住所を直すときは、顧客コードが必要です）。機器の修正と項目の削除はできません。酒気帯び確認記録簿のCSVは「記録簿」にあります。</p></details></div></div>
-  <div class="card list" id="exports">
+  <div class="card list" id="exportcard">
    <div><div><b>車両</b><p>車両名、ナンバー、車検・点検・保険の期限</p></div><button class="btn ghost" type="button" data-exp="vehicles">CSVを保存</button></div>
    <div><div><b>顧客と機器</b><p>現場、住所、連絡先、機器の型式・製造番号・設置日</p></div><button class="btn ghost" type="button" data-exp="sites">CSVを保存</button></div>
    <div><div><b>作業</b><p>訪問、担当者、到着・完了、報告、部品</p></div><span class="row"><label class="inl"><span class="vh">作業の月</span><select id="expmonth"></select></label><button class="btn ghost" type="button" data-exp="jobs">CSVを保存</button></span></div>
@@ -405,6 +405,6 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="config.js?v=27"></script>
 <script src="demo/demo-mode.js?v=33"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=62"></script>
+<script src="app.js?v=63"></script>
 </body>
 </html>
