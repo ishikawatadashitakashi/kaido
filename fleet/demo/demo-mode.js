@@ -116,6 +116,12 @@
       (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
       return { data: { day: now, clash }, error: null };
     }
+    if (name === "import_sites" && args.p_rows.length === 1) {
+      const r = args.p_rows[0], id = "new" + Date.now(); s.pos.set(id, [139.7300, 35.6197]);
+      (s.rpc["site_list|{}"] ||= []).push({ id, name: r.name, code: r.code, kind: r.kind, customer: r.customer, address: r.address, equipment: 0, visits: 0, last: null, next: new Date(BASE + 91 * 864e5).toISOString(), next_booked: false, repairs_90d: 0 });
+      s.rpc[key("site_detail", { p_location: id })] = { id, name: r.name, kind: r.kind, customer: r.customer, address: r.address, phone: r.phone, open_hours: r.hours, access_note: r.note, equipment: [], visits: [] };
+      return { data: { new: 1, updated: 0, equipment: 0, skipped: [] }, error: null };
+    }
     if (name === "assign_day") {
       const l = s.rpc[key("day_jobs", { p_day: args.p_day })] || [], assigned = [], left = [], undo = [];
       for (const j of l.filter(x => x.status === "open")) {
@@ -123,7 +129,7 @@
         if (!v) { left.push({ id: j.id, site: j.site, start: j.window_start }); continue; }
         undo.push([j, { vehicle_id: j.vehicle_id, vehicle: j.vehicle, ink: j.ink, driver: j.driver, status: "open" }]);
         Object.assign(j, { vehicle_id: v.vehicle_id, vehicle: v.vehicle, ink: v.ink, driver: v.driver, status: "assigned" });
-        assigned.push({ id: j.id, site: j.site, title: j.title, start: j.window_start, end: j.window_end, vehicle: v.vehicle, ink: v.ink, driver: v.driver });
+        assigned.push({ id: j.id, vehicle_id: v.vehicle_id, site: j.site, title: j.title, start: j.window_start, end: j.window_end, vehicle: v.vehicle, ink: v.ink, driver: v.driver });
       }
       if (!args.p_save) undo.forEach(([j, o]) => Object.assign(j, o));
       return { data: { day: args.p_day, assigned, left }, error: null };

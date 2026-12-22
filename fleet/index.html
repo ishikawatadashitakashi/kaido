@@ -92,7 +92,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 
  <section id="v-sites" class="view" hidden>
   <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
-   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn" type="button" id="planb" disabled>点検の予定を組む</button><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
+   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn" type="button" id="planb" disabled>点検の予定を組む</button><button class="btn ghost" type="button" id="snew">顧客を追加</button><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
     <div class="scroll"><table id="stable" class="stack"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
@@ -234,13 +234,13 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
     <div id="kmchart"></div>
    </div>
   </div>
+  </div>
   <div class="ins" id="routesugg">
    <div class="card">
     <div class="ch"><h2>ルートの提案</h2><span class="mut">同じ訪問先を、道路上で一番短い順番に並べ替えた場合</span></div>
     <div class="sugg" id="sugg"></div>
    </div>
    <div class="card mapwrap small"><div id="pmap" role="region" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
-  </div>
   </div>
   <div class="ins" id="spotsbox">
    <div class="card">
@@ -334,13 +334,14 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  <form method="dialog" id="jform">
   <h3>作業を追加</h3>
   <label>現場<input id="jsite" list="jsites" required placeholder="店名で探す" autocomplete="off"><datalist id="jsites"></datalist></label>
+  <button class="link" type="button" id="jnewsite">一覧にない顧客を登録する</button>
   <div class="two"><label>種類<select id="jkind"><option value="emergency">緊急修理</option><option value="repair">修理</option><option value="inspection">定期点検</option><option value="delivery">部品納品</option><option value="install">設置</option><option value="cleaning">洗浄</option></select></label>
   <label>機器<select id="jeq"><option value="">—</option></select></label></div>
   <label>内容<input id="jdesc" required placeholder="例: 氷が出ない"></label>
   <div class="two"><label>期限<select id="jprio"><option value="emergency">4時間以内（緊急）</option><option value="same_day">今日中</option><option value="next_day">翌営業日</option><option value="scheduled">日時を指定</option></select></label>
   <label id="jwinl" hidden>訪問日時<input id="jwin" type="datetime-local"></label></div>
   <p class="err" id="jerr"></p>
-  <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn">追加して手配へ</button></div>
+  <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn" id="jgo">追加して手配へ</button></div>
  </form>
 </dialog>
 <dialog id="pldlg" class="wide" aria-labelledby="pltitle"><form id="plform">
@@ -395,17 +396,17 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 </dialog>
 <dialog id="sedlg" aria-labelledby="setitle"><form id="seform">
  <h2 id="setitle">現場を編集</h2>
- <label>現場名<input id="sename" maxlength="100" required></label>
+ <label>現場名<input id="sename" maxlength="100" placeholder="らーめん 銀杏" required></label>
  <label>顧客コード<input id="secode" maxlength="50"></label>
  <label>種類<input id="sekind" list="sekinds" maxlength="30" placeholder="飲食店"><datalist id="sekinds"></datalist></label>
  <label>お客様名<input id="secust" maxlength="100"></label>
- <label>住所<input id="seaddr" maxlength="200"></label>
+ <label>住所<input id="seaddr" maxlength="200" placeholder="東京都品川区東大井5-18-11"></label>
  <label>電話<input id="sephone" type="tel" maxlength="30"></label>
  <label>営業時間<input id="sehours" maxlength="100"></label>
  <label>現場メモ<textarea id="senote" rows="2" maxlength="500" placeholder="裏口から入る・駐車は2番"></textarea></label>
  <label>点検の間隔（か月）<input id="semonths" type="number" min="1" max="24" required></label>
  <p id="seerr" class="err" role="alert"></p>
- <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">保存</button></div>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="sesave">保存</button></div>
 </form></dialog>
 <dialog id="eqdlg" aria-labelledby="eqtitle"><form id="eqform">
  <h2 id="eqtitle">機器を追加</h2>

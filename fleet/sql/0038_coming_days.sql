@@ -1,6 +1,34 @@
 -- 0038: give a van to a visit on a coming day, and see at a glance which days still have visits without one.
 -- 近い車両 works from where the vans are now, so it only made sense today; a visit next week could not be assigned at all.
 
+-- How many of a van's visits that day would be reached too late: one after another with the drive between them,
+-- each inside its promised window (15 minutes' grace). Tried by deadline and by start; the better order counts.
+-- p_with adds the visit p_job to the van's own; without it, it is left out.
+create or replace function van_late(p_vehicle uuid, p_driver uuid, p_day date, p_job uuid, p_with boolean) returns int
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare x record; cur timestamptz; here geography; a timestamptz; n int; best int;
+begin
+  for o in 1..2 loop
+    cur := null; here := null; n := 0;
+    for x in select q.* from (
+        select j.window_start as s, greatest(j.window_start, coalesce(j.window_end, j.window_start + interval '1 hour') - make_interval(mins => job_minutes(j.kind))) as last,
+               make_interval(mins => job_minutes(j.kind)) as m, l.position as p, j.id
+          from jobs j join locations l on l.id = j.location_id join vehicles v on v.id = p_vehicle and v.company_id = j.company_id
+         where case when j.id = p_job then p_with else (j.vehicle_id = p_vehicle or j.driver_id = p_driver) and j.status in ('assigned', 'on_site') end
+           and j.window_start is not null
+           and coalesce(j.window_start, j.arrived_at, j.created_at) >= p_day::timestamp at time zone 'Asia/Tokyo'
+           and coalesce(j.window_start, j.arrived_at, j.created_at) < (p_day + 1)::timestamp at time zone 'Asia/Tokyo') q
+       order by case when o = 1 then q.last else q.s end, q.last, q.id loop
+      a := greatest(x.s, cur + make_interval(mins => go_min(here, x.p)));
+      if a > x.last + interval '15 minutes' then n := n + 1; continue; end if;
+      cur := a + x.m; here := x.p;
+    end loop;
+    best := least(best, n); exit when best = 0;
+  end loop;
+  return best;
+end $$;
+revoke all on function van_late(uuid, uuid, date, uuid, boolean) from public, anon, authenticated;
+
 -- Every van for one visit on its own day: how full that day is, whether the times clash, and how near its other visits are.
 create or replace function vans_for_job(p_job uuid) returns jsonb
 language plpgsql stable security definer set search_path = public, extensions as $$
@@ -11,16 +39,18 @@ begin
   if j.id is null then raise exception '作業が見つかりません'; end if;
   select position into site from locations where id = j.location_id;
   d := job_day(j); f := j.window_start; t := coalesce(j.window_end, j.window_start + interval '1 hour');
-  select coalesce(jsonb_agg(jsonb_build_object('vehicle_id', q.id, 'vehicle', q.name, 'ink', q.ink, 'driver', q.driver, 'n', q.n, 'first', q.first, 'last', q.last,
-                    'clash', q.clash, 'km', q.km) order by q.clash is not null, q.km nulls last, q.n, van_no(q.name), q.name), '[]') into out
+  select coalesce(jsonb_agg(jsonb_build_object('vehicle_id', q.id, 'vehicle', q.name, 'ink', q.ink, 'driver', q.driver, 'off', q.off, 'n', q.n, 'first', q.first, 'last', q.last,
+                    'clash', q.clash, 'km', q.km) order by q.off, q.clash is not null, q.km nulls last, q.n, van_no(q.name), q.name), '[]') into out
   from (
     select v.id, v.name, v.ink,
            (select display_name from members where user_id = dr.id) as driver,
+           extract(dow from d)::smallint = any(v.rest_days) as off,
            o.n, o.first, o.last, o.clash, o.km
       from vehicles v cross join lateral (select van_driver(v.id) as id) dr cross join lateral (
         select count(*)::int as n, min(x.window_start) as first, max(coalesce(x.window_end, x.window_start)) as last,
-               (array_agg(l.name order by x.window_start) filter (where f is not null and x.window_start is not null
-                  and tstzrange(x.window_start, greatest(coalesce(x.window_end, x.window_start + interval '1 hour'), x.window_start)) && tstzrange(f, greatest(t, f))))[1] as clash,
+               -- does not fit: name the visit nearest in time
+               case when f is not null and van_late(v.id, dr.id, d, j.id, true) > van_late(v.id, dr.id, d, j.id, false)
+                    then (array_agg(l.name order by abs(extract(epoch from x.window_start - f))) filter (where x.window_start is not null))[1] end as clash,
                round((min(st_distance(l.position, site)) / 1000)::numeric, 1) as km
           from jobs x join locations l on l.id = x.location_id
          where x.company_id = j.company_id and (x.vehicle_id = v.id or x.driver_id = dr.id) and x.id <> j.id and x.status in ('assigned', 'on_site') and job_day(x) = d) o

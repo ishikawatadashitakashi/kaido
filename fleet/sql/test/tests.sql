@@ -660,7 +660,7 @@ reset role;
 
 -- 0037 again: lunch after a busy hour, a visit left over from long ago, one driver for two vans
 select pg_temp.as_user(:A); set role authenticated;
-select create_job((:'p37'::uuid[])[1], 'repair', '昼前', 'scheduled', (:'today'::date + 8 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 8 + time '11:30') at time zone 'Asia/Tokyo') as l37 \gset
+select create_job((:'p37'::uuid[])[1], 'repair', '昼前', 'scheduled', (:'today'::date + 8 + time '09:30') at time zone 'Asia/Tokyo', (:'today'::date + 8 + time '11:30') at time zone 'Asia/Tokyo') as l37 \gset
 reset role; update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id = :'l37';
 update jobs set status = 'cancelled' where location_id = (:'p37'::uuid[])[1] and kind = 'inspection';
 insert into jobs (company_id, location_id, kind, title, status, priority, window_start, window_end, due_at, created_at)
@@ -724,6 +724,17 @@ select assign_day(:'today'::date + 6, true) as s39 \gset
 select pg_temp.ok('day plan: saving does what was shown', (:'s39'::jsonb->'assigned') = (:'p39'::jsonb->'assigned') and (select count(*) from jobs where title like '一括%' and status = 'assigned') = jsonb_array_length(:'p39'::jsonb->'assigned'));
 select pg_temp.ok('day plan: no van is in two places', not exists (select 1 from jobs a join jobs b on a.vehicle_id = b.vehicle_id and a.id < b.id and a.title like '一括%' and b.title like '一括%'
   where tstzrange(a.window_start, a.window_end) && tstzrange(b.window_start, b.window_end)));
+select pg_temp.ok('day plan: nothing is saved if it changed since the preview', pg_temp.fails(format('select assign_day(%L, true, %L)', :'today'::date + 6, '[{"id":"x","vehicle_id":"y","start":null}]')));
+-- 午前中 for everyone: one van does several, one after another
+select create_job((:'p37'::uuid[])[g], 'inspection', '午前中' || g, 'scheduled', (:'today'::date + 12 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 12 + time '12:00') at time zone 'Asia/Tokyo') from generate_series(2, 3) g;
+select create_job((:'p37'::uuid[])[2], 'repair', '午前中4', 'scheduled', (:'today'::date + 12 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 12 + time '10:00') at time zone 'Asia/Tokyo');
+reset role; update vehicles set rest_days = array[extract(dow from :'today'::date + 12)::smallint] where company_id = (select company_id from members where user_id = :A) and id <> :'vana'; set role authenticated;
+select assign_day(:'today'::date + 12) as w39 \gset
+select pg_temp.ok('day plan: a wide window holds several visits', jsonb_array_length(:'w39'::jsonb->'assigned') >= 2, :'w39');
+select pg_temp.ok('day plan: a van on its day off gets nothing', (select bool_and((v->>'vehicle_id')::uuid = :'vana') from jsonb_array_elements(:'w39'::jsonb->'assigned') v));
+reset role; update vehicles set rest_days = array[extract(dow from :'today'::date + 12)::smallint] where company_id = (select company_id from members where user_id = :A); set role authenticated;
+select pg_temp.ok('day plan: everybody off says so', (select jsonb_array_length(x->'assigned') = 0 and x->'left'->0->>'why' = 'nobody' from assign_day(:'today'::date + 12) x));
+reset role; update vehicles set rest_days = '{0}' where company_id = (select company_id from members where user_id = :A); set role authenticated;
 select pg_temp.ok('day plan: not for today', pg_temp.fails(format('select assign_day(%L)', :'today'::date)));
 select pg_temp.as_user(:B);
 select pg_temp.ok('day plan: a driver cannot', pg_temp.fails(format('select assign_day(%L)', :'today'::date + 6)));
