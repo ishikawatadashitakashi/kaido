@@ -765,6 +765,46 @@ select pg_temp.as_user(:B);
 select pg_temp.ok('add customer: a driver cannot', pg_temp.fails($$select add_site('{"name":"x店","lat":35.7,"lng":139.8}')$$));
 reset role; update vehicles set rest_days = '{0}' where company_id = (select company_id from members where user_id = :A);
 
+-- 0041: night shifts
+select driver_id as nd, vehicle_id as nv, company_id as nc from checks where driver_id is not null and company_id = (select company_id from members where user_id = :A) limit 1 \gset
+select pg_temp.as_user(:A); reset role;
+begin;
+set local session_replication_role = replica;
+delete from checks where driver_id = :'nd'; delete from drives where driver_id = :'nd'; delete from alerts where driver_id = :'nd';
+insert into checks(company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, method, inspection_ok)
+select :'nc', :'nv', :'nd', k::check_kind, (:'today'::date - g + t::time) at time zone 'Asia/Tokyo', 0, 'in_person', true from (values
+ (6, 'pre', '22:30'), (5, 'post', '00:40'), (5, 'pre', '08:30'),   -- night, then a day shift with no post
+ (4, 'pre', '22:30'), (3, 'post', '08:00'),                       -- drive ends 00:30, forgotten until the morning
+ (2, 'pre', '23:00'), (1, 'post', '06:30')) x(g, k, t);           -- drive ends 06:00
+insert into drives(client_id, company_id, vehicle_id, driver_id, started_at, ended_at, distance_m)
+select gen_random_uuid(), :'nc', :'nv', :'nd', (:'today'::date - g + a::time) at time zone 'Asia/Tokyo', (:'today'::date - g + 1 + b::time) at time zone 'Asia/Tokyo', 30000
+from (values (6, '22:31', '00:39'), (4, '22:31', '00:30'), (2, '23:01', '06:00')) x(g, a, b);
+create temp table n41 as
+select (select missing is null and to_char(post_at at time zone 'Asia/Tokyo', 'HH24:MI') = '00:40' from driver_day_status_for(:'today'::date - 6, :'nc') where driver_id = :'nd') a,
+       (select missing = 'post' from driver_day_status_for(:'today'::date - 5, :'nc') where driver_id = :'nd') b,
+       (select missing = 'post' from driver_day_status_for(:'today'::date - 4, :'nc') where driver_id = :'nd') c,
+       (select missing is null from driver_day_status_for(:'today'::date - 2, :'nc') where driver_id = :'nd') d,
+       (select array_agg(day order by day) = array[:'today'::date - 5, :'today'::date - 4] from missing_post_checks(:'today'::date - 6, :'today'::date - 1) where driver_id = :'nd') e,
+       shift_post_due((:'today'::date + time '22:30') at time zone 'Asia/Tokyo') = (:'today'::date + 1 + time '08:30') at time zone 'Asia/Tokyo'
+         and shift_post_due((:'today'::date + time '08:30') at time zone 'Asia/Tokyo') = (:'today'::date + time '22:00') at time zone 'Asia/Tokyo' f;
+select raise_missing_post_alerts() \g /dev/null
+alter table n41 add g bool; update n41 set g = (select count(*) = 2 from alerts where driver_id = :'nd' and kind = 'missing_check');
+-- the sweep's alert for the night closes when the check arrives after midnight
+delete from checks where driver_id = :'nd' and kind = 'post' and checked_at < (:'today'::date - 4)::timestamp at time zone 'Asia/Tokyo';
+delete from checks where driver_id = :'nd' and kind = 'pre' and checked_at > (:'today'::date - 5)::timestamp at time zone 'Asia/Tokyo';
+insert into check_reminders(company_id, driver_id, day, kind, step) values (:'nc', :'nd', :'today'::date - 6, 'post', 'manager') returning id as nr \gset
+insert into alerts(company_id, kind, vehicle_id, driver_id, ref_id, title, body) values (:'nc', 'missing_check', :'nv', :'nd', :'nr', 'x', 'x');
+set local session_replication_role = origin; alter table checks disable trigger user; alter table checks enable trigger checks_close_missing;
+insert into checks(company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, method, inspection_ok)
+values (:'nc', :'nv', :'nd', 'post', (:'today'::date - 5 + time '00:40') at time zone 'Asia/Tokyo', 0, 'in_person', true);
+alter table n41 add h bool; update n41 set h = (select resolved_at is not null from alerts where ref_id = :'nr');
+select row_to_json(n41)::text as n41 from n41 \gset
+rollback;
+select pg_temp.ok('night: ' || v, (:'n41'::json->>k)::bool, :'n41') from (values
+ ('a', 'a check at 0:40 closes the night before'), ('b', 'and does not count for the next day shift'), ('c', 'one forgotten until the morning is still missing'),
+ ('d', 'a night drive until 6:00, checked at 6:30, is fine'), ('e', 'the office list shows only the two real gaps'), ('f', 'work begun after 22:00 is not reported at once'),
+ ('g', 'alerts only for the two real gaps'), ('h', 'the open alert closes after midnight')) x(k, v);
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;
