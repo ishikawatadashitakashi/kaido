@@ -815,4 +815,13 @@ fieldset.who legend{padding:0;font-weight:600;font-size:13px;display:flex;gap:12
 dialog.wide{width:min(920px,94vw)}
 .rowh{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #rpdlg .scroll{overflow-x:auto} #rpdlg table{width:100%} #rpdlg td p{margin:2px 0 0} #rpmsg{min-height:1.4em;margin-top:12px}
-#rpdlg td.wrap{padding-block:8px;min-width:12em}
+#rpdlg td.wrap{padding-block:8px;min-width:12em;white-space:normal;overflow-wrap:anywhere} #rpdlg th{white-space:nowrap}
+@media(min-width:901px){#rpdlg th,#rpdlg td{padding-inline:10px}}
+
+/* 作業を変更・招待コード */
+.codes{width:100%;border-collapse:collapse;margin:4px 0 12px;font-size:14px}
+.codes th{font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:6px 8px 6px 0}
+.codes td{padding:8px 8px 8px 0;border-top:1px solid var(--rule)}
+.codes .act{text-align:right;padding-right:0;white-space:nowrap}
+.codes .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;user-select:all}
+#icodes{max-height:40vh;overflow:auto}

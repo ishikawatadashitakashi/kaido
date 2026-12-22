@@ -572,6 +572,17 @@ select pg_temp.ok('inbox: company C confirms none of A', approve_reports(:'wait3
 select pg_temp.as_user(:B);
 select pg_temp.ok('inbox: a driver cannot read or confirm', pg_temp.fails('select report_inbox(14)') and pg_temp.fails(format('select approve_reports(%L)', :'wait34')));
 select pg_temp.as_user(:A);
+select pg_temp.ok('inbox: the true number comes with the rows', (select bool_and(waiting_total = (select count(*) from daily_reports where company_id = my_company() and submitted_at is not null and approved_at is null)) from report_inbox(14) where status = 'waiting'));
+select pg_temp.ok('inbox: a working driver can be asked', (select bool_and(active) from report_inbox(14) where driver_id = :B));
+reset role; update members set active = false where user_id = :B; set role authenticated;
+select pg_temp.ok('inbox: a stopped driver is marked', (select bool_and(not active) from report_inbox(14) where driver_id = :B));
+reset role; update members set active = true where user_id = :B; set role authenticated;
+select pg_temp.ok('site code: a second site cannot take it', pg_temp.fails('update locations set external_id = ''S1'' where external_id is distinct from ''S1'' and kind is not null'));
+select id as loca34 from locations where company_id = my_company() and kind is not null order by name limit 1 \gset
+select pg_temp.as_user(:C);
+select pg_temp.ok('machine: not at another company''s site', pg_temp.run(format('insert into equipment (company_id, location_id, kind) values (%L, %L, ''製氷機'')', :'coc', :'loca34')) = 'ERROR: 現場が見つかりません');
+select pg_temp.ok('machine: at its own site it can', pg_temp.run(format('insert into equipment (company_id, location_id, kind) values (%L, %L, ''製氷機'')', :'coc', :'locc')) = 'ok');
+select pg_temp.as_user(:A);
 select pg_temp.ok('site list carries the customer code', site_list()::text like '%"code": "S1"%');
 select pg_temp.ok('inbox: a report sent late reaches the office', exists (select 1 from report_inbox(14) where status = 'waiting' and report_id = :'late35'));
 select approve_report(:'late35');
@@ -579,6 +590,49 @@ select pg_temp.ok('inbox: confirms them all once', approve_reports(:'wait34') = 
 select pg_temp.ok('inbox: nothing left waiting', not exists (select 1 from report_inbox(14) where status = 'waiting'));
 reset role;
 select pg_temp.ok('inbox: who confirmed is kept', (select bool_and(approved_by = :A) from daily_reports where id = any(:'wait34'::uuid[])));
+
+-- 0036: change a visit, tell the driver, invite several people
+select pg_temp.as_user(:A); set role authenticated;
+select create_job((select id from locations where kind is not null order by name limit 1), 'repair', '水漏れ', 'scheduled',
+  (:'today'::timestamp + interval '10 hours') at time zone 'Asia/Tokyo', (:'today'::timestamp + interval '12 hours') at time zone 'Asia/Tokyo') as j36 \gset
+reset role;
+update vehicles set locked_reason = null where id = :'vana';
+update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id = :'j36' ;
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('notice: a visit put on today reaches the driver', (select count(*) = 1 and bool_and(body like '作業が入りました：10:00〜12:00 %（水漏れ）') from my_instructions() where body like '%水漏れ%'), (select string_agg(body, '|') from my_instructions()));
+select pg_temp.as_user(:A);
+select pg_temp.ok('notice: not mixed into 一斉指示', not exists (select 1 from instruction_list(30) where body like '%水漏れ%'));
+select pg_temp.ok('notice: the office sees it is unread', (job_seen(:'j36')->>'sent_at') is not null and job_seen(:'j36')->>'seen_at' is null);
+select pg_temp.ok('change: a new time is saved', (update_job(:'j36', '水漏れ', (:'today'::timestamp + interval '14 hours') at time zone 'Asia/Tokyo', (:'today'::timestamp + interval '16 hours') at time zone 'Asia/Tokyo')->>'day')::date = :'today'::date
+  and (select due_at = window_end from jobs where id = :'j36'));
+select pg_temp.as_user(:B);
+select pg_temp.ok('notice: the unread one is replaced, not stacked', (select count(*) = 1 and bool_and(body like '作業の時間が変わりました：14:00〜16:00 %') from my_instructions() where body like '%水漏れ%'));
+select ack_instruction((select id from my_instructions() where body like '%水漏れ%'));
+select pg_temp.ok('change: a driver cannot', pg_temp.fails(format('select update_job(%L, ''x'')', :'j36')));
+select pg_temp.ok('notice: a driver cannot read the read state', job_seen(:'j36') is null);
+select pg_temp.as_user(:A);
+select pg_temp.ok('notice: the office sees it was read', job_seen(:'j36')->>'seen_at' is not null);
+select update_job(:'j36', '水漏れ');
+select pg_temp.ok('notice: saving with nothing changed sends nothing', job_seen(:'j36')->>'seen_at' is not null);
+select create_job((select id from locations where kind is not null order by name limit 1), 'cleaning', '重なり', 'scheduled',
+  ((:'today'::date + 1)::timestamp + interval '9 hours') at time zone 'Asia/Tokyo', ((:'today'::date + 1)::timestamp + interval '11 hours') at time zone 'Asia/Tokyo') as k36 \gset
+reset role; update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id = :'k36'; set role authenticated;
+select pg_temp.ok('notice: tomorrow''s work is not announced today', job_seen(:'k36') is null);
+select pg_temp.ok('change: a clash is reported', jsonb_array_length(update_job(:'j36', '水漏れ', ((:'today'::date + 1)::timestamp + interval '10 hours') at time zone 'Asia/Tokyo', ((:'today'::date + 1)::timestamp + interval '12 hours') at time zone 'Asia/Tokyo')->'clash') = 1);
+select pg_temp.ok('change: the end must follow the start', pg_temp.fails(format('select update_job(%L, ''x'', now() + interval ''2 days'', now() + interval ''1 day'')', :'j36')));
+select pg_temp.ok('change: not into the past', pg_temp.fails(format('select update_job(%L, ''x'', now() - interval ''3 days'', now() - interval ''2 days'')', :'j36')));
+select pg_temp.as_user(:B);
+select pg_temp.ok('notice: moved to another day says so', exists (select 1 from my_instructions() where body like '作業が%月%日に変わりました：14:00〜16:00 %'));
+select pg_temp.as_user(:C);
+select pg_temp.ok('change: another company cannot', pg_temp.fails(format('select update_job(%L, ''x'')', :'j36')) and job_seen(:'j36') is null);
+select pg_temp.as_user(:A);
+select pg_temp.ok('invites: one code each', (select count(*) = 3 and count(distinct code) = 3 from create_invites(array['山田 太郎', ' 佐藤 花子 ', '高橋 一'])));
+select pg_temp.ok('invites: one bad name stops them all', pg_temp.fails('select create_invites(array[''渡辺 三郎'', ''x''])') and not exists (select 1 from invites where name = '渡辺 三郎'));
+select pg_temp.as_user(:B);
+select pg_temp.ok('invites: a driver cannot', pg_temp.fails('select create_invites(array[''山田 太郎''])'));
+reset role;
+select pg_temp.as_user(:A); update jobs set driver_id = :D where id = :'k36'; update jobs set window_start = now(), window_end = now() + interval '1 hour' where id = :'k36'; update jobs set status = 'cancelled' where id = :'k36';
+select pg_temp.ok('notice: a cancelled visit tells its driver', exists (select 1 from instructions where job_id = :'k36' and targets = array[:D::uuid] and body like '作業が取り消されました%'));
 
 -- ================= result =================
 \pset tuples_only off

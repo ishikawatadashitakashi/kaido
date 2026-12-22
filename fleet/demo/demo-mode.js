@@ -95,6 +95,22 @@
       if (name === "report_inbox") return { data: clone(I), error: null };
       const n = I.filter(r => args.p_ids.includes(r.report_id)).length; s.inbox = I.filter(r => !args.p_ids.includes(r.report_id)); return { data: n, error: null };
     }
+    // Cycle 4: change a visit, has the driver seen it, invite several people
+    if (name === "update_job") {
+      const lists = Object.keys(s.rpc).filter(x => x.startsWith("day_jobs|")).map(x => s.rpc[x]).filter(Boolean), l = lists.find(l => l.some(j => j.id === args.p_job)), j = l?.find(j => j.id === args.p_job);
+      if (!j) return { data: null, error: NO };
+      let eq = null; for (const q in s.rpc) if (q.startsWith("site_detail|")) eq ||= (s.rpc[q]?.equipment || []).find(x => x.id === args.p_equipment);
+      const day = t => new Date(Date.parse(t) + 9 * 36e5).toISOString().slice(0, 10), was = day(j.window_start || j.created_at);
+      Object.assign(j, { title: args.p_title, equipment: eq?.kind ?? null, model: eq?.model ?? null });
+      if (args.p_window_start) Object.assign(j, { window_start: args.p_window_start, window_end: args.p_window_end, start: args.p_window_start, due_at: args.p_window_end, sla: "ok" });
+      const now = day(j.window_start || j.created_at);
+      if (now !== was) { l.splice(l.indexOf(j), 1); const k2 = key("day_jobs", { p_day: now }); (s.rpc[k2] ||= []).push(j); }
+      const clash = !j.vehicle_id ? [] : lists.flat().filter(o => o.id !== j.id && o.vehicle_id === j.vehicle_id && ["assigned", "on_site"].includes(o.status) && o.window_start < j.window_end && o.window_end > j.window_start).map(o => ({ site: o.site, start: o.window_start }));
+      (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
+      return { data: { day: now, clash }, error: null };
+    }
+    if (name === "job_seen") return { data: clone((s.seen ||= {})[args.p_job] ?? null), error: null };
+    if (name === "create_invites") return { data: args.p_names.map((n, i) => ({ name: n, code: "DEMO" + String(i + 1).padStart(2, "0") })), error: null };
     if (name === "share_job") return { data: "demo", error: null };
     if (name === "driver_day_status") return { data: [], error: null };
     if (name === "instruction_list") return { data: clone(s.instr ||= [{ id: "i1", body: "本日は路面凍結のおそれがあります。橋の上と日陰は速度を落としてください。", created_at: "2026-12-17T22:45:00Z", created_name: "佐藤 一郎", total: 12, acked: 10, acks: [], waiting: [{ user_id: "a", name: "中村 亮" }, { user_id: "b", name: "山田 陽介" }] }]), error: null };

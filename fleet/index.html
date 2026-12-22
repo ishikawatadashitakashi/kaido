@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=49" rel="stylesheet">
+<link href="style.css?v=50" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -287,8 +287,9 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <dialog id="idlg"><form id="iform">
    <h2>メンバーを招待</h2>
    <p class="mut">本人だけが使える招待コードを作ります。1回のみ有効、有効期限は7日です。</p>
-   <label>氏名<input id="iname" placeholder="山田 太郎" required minlength="2"></label>
-   <p class="code" id="icode" hidden></p>
+   <label>氏名（1行に1人、50人まで）<textarea id="iname" rows="4" placeholder="山田 太郎&#10;佐藤 花子" required></textarea></label>
+   <div id="icodes" hidden></div>
+   <p id="ierr" class="err" role="alert"></p>
    <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn">招待コードを作る</button></div>
   </form>
  </dialog>
@@ -341,6 +342,17 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn">追加して手配へ</button></div>
  </form>
 </dialog>
+<dialog id="jedlg" aria-labelledby="jetitle"><form id="jeform">
+ <h2 id="jetitle">作業を変更</h2>
+ <p class="mut" id="jesite"></p>
+ <label>内容<input id="jetext" maxlength="200" required></label>
+ <label>機器<select id="jeeq"></select></label>
+ <div id="jewhen"><label>訪問日<input id="jeday" type="date"></label>
+ <div class="two"><label>開始<input id="jefrom" type="time" step="300"></label><label>終了<input id="jeto" type="time" step="300"></label></div></div>
+ <p class="mut cap" id="jenote"></p>
+ <p id="jeerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">保存</button></div>
+</form></dialog>
 <dialog id="confirm">
  <form method="dialog" id="cform">
   <h2 id="ctitle">確認</h2>
@@ -436,8 +448,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=35"></script>
+<script src="demo/demo-mode.js?v=36"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=65"></script>
+<script src="app.js?v=66"></script>
 </body>
 </html>

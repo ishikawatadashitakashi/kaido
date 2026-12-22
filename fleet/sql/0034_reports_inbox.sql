@@ -3,10 +3,11 @@
 
 -- waiting = sent, not yet confirmed by a manager. missing = the van was driven that day and no report was sent
 -- (from the day after, so today's drivers are not listed while still out).
-create or replace function report_inbox(p_days int default 14)
+drop function if exists report_inbox(int);
+create function report_inbox(p_days int default 14)
 returns table (status text, report_id uuid, day date, driver_id uuid, driver text, vehicle_id uuid, vehicle text, ink text,
                out_at timestamptz, back_at timestamptz, distance_m numeric, stop_count int, note text,
-               odometer_km numeric, prev_odometer_km numeric, submitted_at timestamptz)
+               odometer_km numeric, prev_odometer_km numeric, submitted_at timestamptz, active boolean, waiting_total int)
 language plpgsql stable security definer set search_path = public as $$
 declare co uuid := my_company(); d1 date := (now() at time zone 'Asia/Tokyo')::date;
         d0 date := d1 - least(greatest(coalesce(p_days, 14), 1), 62);
@@ -23,14 +24,17 @@ begin
   select x.st, x.rid, x.xday, x.did, m.display_name, x.vid, v.name, v.ink, x.o, x.b, x.dist, x.stops, x.nt, x.odo,
          (select p.odometer_end_km from daily_reports p where p.company_id = co and p.vehicle_id = x.vid and p.day < x.xday
              and p.submitted_at is not null and p.odometer_end_km is not null order by p.day desc, p.submitted_at desc limit 1),
-         x.sent
+         x.sent, m.active is not false and m.user_id is not null, x.total
     from (
-      -- Sent reports stay listed until someone confirms them, however old they are.
-      select 'waiting' as st, r.id as rid, r.day as xday, r.driver_id as did, r.vehicle_id as vid, r.out_at as o, r.back_at as b,
-             r.distance_m as dist, r.stop_count as stops, r.note as nt, r.odometer_end_km as odo, r.submitted_at as sent
+      -- Sent reports stay listed until someone confirms them, however old they are: the newest 200 at a time, with the
+      -- true number beside them (the API cuts any answer at 1,000 rows, and a company that never confirmed has more).
+      (select 'waiting' as st, r.id as rid, r.day as xday, r.driver_id as did, r.vehicle_id as vid, r.out_at as o, r.back_at as b,
+             r.distance_m as dist, r.stop_count as stops, r.note as nt, r.odometer_end_km as odo, r.submitted_at as sent,
+             (count(*) over ())::int as total
         from daily_reports r where r.company_id = co and r.submitted_at is not null and r.approved_at is null
+       order by r.day desc, r.id limit 200)
       union all
-      select 'missing', null, w.dday, w.driver_id, w.vehicle_id, w.first_at, w.last_at, w.dist, null, null, null, null
+      select 'missing', null, w.dday, w.driver_id, w.vehicle_id, w.first_at, w.last_at, w.dist, null, null, null, null, null
         from driven w where not exists (select 1 from daily_reports r where r.company_id = co and r.driver_id = w.driver_id
                                           and r.vehicle_id = w.vehicle_id and r.day = w.dday and r.submitted_at is not null)
     ) x
@@ -68,6 +72,27 @@ returns jsonb language sql stable security invoker set search_path = public, ext
   from locations l where l.company_id = my_company() and l.kind is not null $$;
 
 create index if not exists daily_reports_waiting on daily_reports (company_id, day desc) where submitted_at is not null and approved_at is null;
+
+-- A machine may only stand at a site of its own company (0028 covers the tables the phone writes).
+drop trigger if exists a_equipment_same_company on equipment;
+create trigger a_equipment_same_company before insert or update on equipment for each row execute function fleet_same_company();
+
+-- 顧客コード names one site: the importer looks sites up by it. Checked when a code is set or changed, so rows that
+-- already share one can still be edited.
+create or replace function site_code_once() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare other text;
+begin
+  new.external_id := nullif(btrim(new.external_id), '');
+  if new.external_id is null or (tg_op = 'UPDATE' and new.external_id is not distinct from old.external_id) then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended(new.company_id::text || new.external_id, 0));
+  select name into other from locations where company_id = new.company_id and external_id = new.external_id and id <> new.id limit 1;
+  if other is not null then raise exception '顧客コード % は「%」で使われています', new.external_id, other; end if;
+  return new;
+end $$;
+revoke all on function site_code_once() from public, anon, authenticated;
+drop trigger if exists locations_code_once on locations;
+create trigger locations_code_once before insert or update of external_id on locations for each row execute function site_code_once();
 
 revoke all on function report_inbox(int), approve_reports(uuid[]) from public, anon;
 grant execute on function report_inbox(int), approve_reports(uuid[]) to authenticated;

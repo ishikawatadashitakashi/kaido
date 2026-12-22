@@ -100,7 +100,7 @@ const api0 = {
   async endManager(id) { const { error } = await sb.from("safety_managers").update({ ended_on: localDay() }).eq("id", id); if (error) throw error; },
   async setMyName(n) { const { error } = await sb.rpc("set_my_name", { p_name: n }); if (error) throw error; },
   async setActive(u, on) { const { error } = await sb.rpc("set_member_active", { p_user: u, p_active: on }); if (error) throw error; },
-  async createInvite(n) { const { data, error } = await sb.rpc("create_invite", { p_name: n }); if (error) throw error; return data; },
+  async createInvites(names) { const { data, error } = await sb.rpc("create_invites", { p_names: names }); if (error) throw error; return data || []; },
   async holidays() { const { data, error } = await sb.from("company_holidays").select("day, name").gte("day", localDay()).order("day").limit(40); if (error) throw error; return data || []; },
   async addHoliday(day, name) { const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single(); const { error } = await sb.from("company_holidays").insert({ company_id: me.company_id, day, name }); if (error) throw error; },
   async delHoliday(day) { const { error } = await sb.from("company_holidays").delete().eq("day", day); if (error) throw error; },
@@ -329,13 +329,13 @@ function strip(b) {
   const tk = (iso, bad) => iso ? `<i class="tk${bad ? " bad" : ""}" style="left:calc(${pos(iso)}% - 1px)"></i>` : "";
   return `<span class="strip" title="運転前 ${hm(b.pre_at)}・運転後 ${hm(b.post_at)}">${run}${tk(b.pre_at, b.pre_alcohol > 0)}${tk(b.post_at, b.post_alcohol > 0)}${isToday() ? `<i class="now" style="left:${pos(new Date().toISOString())}%"></i>` : ""}</span>`;
 }
-let inbox = null, allAlerts = false;   // 日報 to confirm or chase, any day; the whole alert list or the first few
+let inbox = null, inboxBad = false, allAlerts = false;   // 日報 to confirm or chase, any day; the whole alert list or the first few
 function renderToday() {
   const working = board.filter(b => !b.rest), n = working.length, checked = working.filter(b => b.pre_at).length, resting = board.length - n;
   const dues = dueList();
   // Alcohol first, then the newest: an alert from last month must not hide this morning's.
   const needs = alerts.filter(a => a.kind !== "due_date").sort((a, b) => (b.kind === "alcohol") - (a.kind === "alcohol") || (a.created_at < b.created_at ? 1 : -1));
-  const repW = (inbox || []).filter(r => r.status === "waiting").length, repM = (inbox || []).length - repW;
+  const repS = (inbox || []).filter(r => r.status === "waiting"), repW = repS[0]?.waiting_total ?? repS.length, repM = (inbox || []).length - repS.length;
   const km = board.reduce((s, b) => s + (b.distance_m_today || 0), 0) / 1000, driving = board.filter(b => b.distance_m_today > 0).length;
   const kp = (ja, en, val, unit, cap, warn) => `<div class="${warn ? "w" : ""}"><dl><dt>${ja}</dt><dd>${val}${unit ? `<small>${unit}</small>` : ""}</dd></dl><p>${cap}</p></div>`;
   const jOpenN = todayJobs.filter(j => j.status === "open").length;
@@ -359,7 +359,7 @@ function renderToday() {
     : !n ? "本日は全車両が休みです。"
     : `本日のチェックはすべて異常ありません。${resting ? `休み ${resting}台。` : ""}`;
   const rollRow = rollN ? `<div><div><b>点呼の確認待ち ${rollN}件</b><p>運転前・運転後のアルコールチェックに、安全運転管理者の確認が必要です。</p></div><a class="btn" href="#roll">確認する</a></div>` : "";
-  const repRow = inbox?.length ? `<div><div><b>${[repW && `日報の確認待ち ${repW}件`, repM && `未提出 ${repM}件`].filter(Boolean).join("・")}</b><p>${repW ? "過去の日の分もまとめて確認できます。" : "走行の記録があるのに、日報が提出されていません（過去14日）。"}</p></div><button class="btn${repW ? "" : " ghost"}" type="button" data-inbox>${repW ? "確認する" : "見る"}</button></div>` : "";
+  const repRow = inboxBad ? `<div><div><b>日報を読み込めませんでした</b><p>ページを再読み込みしてください。</p></div></div>` : inbox?.length ? `<div><div><b>${[repW && `日報の確認待ち ${repW}件`, repM && `未提出 ${repM}件`].filter(Boolean).join("・")}</b><p>${repW ? "過去の日の分もまとめて確認できます。" : "走行の記録があるのに、日報が提出されていません（過去14日）。"}</p></div><button class="btn${repW ? "" : " ghost"}" type="button" data-inbox>${repW ? "確認する" : "見る"}</button></div>` : "";
   // Service: visits with no van, and visits about to miss their window
   const jOpen = todayJobs.filter(j => j.status === "open"), jt = jobTrouble(todayJobs), jRisk = [...jt.over, ...jt.risk];
   const em = jOpen.find(j => j.kind === "emergency");
@@ -434,22 +434,25 @@ function openInbox() {
     drawInbox();
   }, () => {});
 }
+const oddMeter = r => r.odometer_km != null && r.prev_odometer_km != null && +r.odometer_km < +r.prev_odometer_km;
+const canAskLate = demo || window.KAIDO_FLEET?.lateReports === true;
 function drawInbox() {
   const w = (inbox || []).filter(r => r.status === "waiting"), m = (inbox || []).filter(r => r.status === "missing"), nd = r => new Date(r.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "numeric", day: "numeric", weekday: "short" });
   const van = r => `<span class="van" style="background:${esc(r.ink)}"></span>${esc(r.vehicle)}`;
-  const odd = r => r.odometer_km != null && r.prev_odometer_km != null && +r.odometer_km < +r.prev_odometer_km;
+  const odd = oddMeter, plain = w.filter(r => !odd(r)).length, total = w[0]?.waiting_total ?? w.length;
   $("rpwait").innerHTML = w.length ? `<table class="stack rp"><thead><tr><th>日付</th><th>ドライバー</th><th>車両</th><th>出発–帰着</th><th class="num">走行</th><th>メーター・メモ</th><th></th></tr></thead><tbody>${w.map(r => `<tr><td>${nd(r)}</td><td>${esc(r.driver || "—")}</td><td>${van(r)}</td><td>${r.out_at ? `${hm(r.out_at)}–${r.back_at ? hm(r.back_at) : ""}` : "—"}</td><td class="num">${r.distance_m == null ? "—" : `${kmOf(+r.distance_m)}<small> km</small>`}</td><td class="wrap">${r.odometer_km != null ? `${(+r.odometer_km).toLocaleString("ja-JP")} km${odd(r) ? ` <span class="pill" title="前回の日報は ${(+r.prev_odometer_km).toLocaleString("ja-JP")} km です">前回より少ない</span>` : ""}` : `<span class="mut">メーターなし</span>`}${r.note ? `<p class="mut">${esc(r.note)}</p>` : ""}</td><td><button class="btn ghost sm" type="button" data-ap="${esc(r.report_id)}" aria-label="${esc(`${nd(r)} ${r.driver || ""}の日報を確認する`)}">確認する</button></td></tr>`).join("")}</tbody></table>` : `<p class="empty">確認待ちの日報はありません。</p>`;
-  $("rpmiss").innerHTML = m.length ? `<table class="stack rp"><thead><tr><th>日付</th><th>ドライバー</th><th>車両</th><th class="num">走行</th><th></th></tr></thead><tbody>${m.map((r, i) => `<tr><td>${nd(r)}</td><td>${esc(r.driver || "—")}</td><td>${van(r)}</td><td class="num">${kmOf(+r.distance_m)}<small> km</small></td><td><button class="btn ghost sm" type="button" data-rm="${i}"${r.asked ? " disabled" : ""}>${r.asked ? "連絡しました" : "提出を依頼"}</button></td></tr>`).join("")}</tbody></table>` : `<p class="empty">過去14日の未提出はありません。</p>`;
+  $("rpmiss").innerHTML = m.length ? `<table class="stack rp"><thead><tr><th>日付</th><th>ドライバー</th><th>車両</th><th class="num">走行</th><th></th></tr></thead><tbody>${m.map((r, i) => `<tr><td>${nd(r)}</td><td>${esc(r.driver || "—")}</td><td>${van(r)}</td><td class="num">${kmOf(+r.distance_m)}<small> km</small></td><td>${r.active === false ? `<span class="mut">退職・停止中</span>` : canAskLate ? `<button class="btn ghost sm" type="button" data-rm="${i}"${r.asked ? " disabled" : ""}>${r.asked ? "連絡しました" : "提出を依頼"}</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="empty">過去14日の未提出はありません。</p>`;
   for (const t of $("rpdlg").querySelectorAll("table")) labelCells(t);
-  $("rpwn").textContent = w.length ? `${w.length}件` : ""; $("rpmn").textContent = m.length ? `${m.length}件` : "";
-  $("rpall").hidden = w.length < 2; $("rpall").disabled = false; $("rpall").textContent = `${w.length}件をまとめて確認`;
+  $("rpwn").textContent = w.length ? `${total}件${total > w.length ? `（新しい${w.length}件を表示）` : ""}` : ""; $("rpmn").textContent = m.length ? `${m.length}件` : "";
+  // A meter below the last one needs a look, so the bulk button leaves those for one-by-one.
+  $("rpall").hidden = plain < 2; $("rpall").disabled = false; $("rpall").textContent = plain < w.length ? `メーター要確認を除く${plain}件をまとめて確認` : `${plain}件をまとめて確認`;
 }
 async function approveInbox(ids, b) {
   b.disabled = true; $("rpmsg").textContent = "";
   try { const n = await api.approveMany(ids); { const was = inbox; inbox = (await api.reportInbox()).map(r => ({ ...r, asked: was.some(o => o.asked && o.day === r.day && o.driver_id === r.driver_id && o.vehicle_id === r.vehicle_id) })); } drawInbox(); $("rpmsg").textContent = `${n}件を確認済みにしました。`; refreshToday(); }
   catch (err) { b.disabled = false; $("rpmsg").textContent = "保存できませんでした：" + err.message; }
 }
-$("rpall").addEventListener("click", e => approveInbox(inbox.filter(r => r.status === "waiting").map(r => r.report_id), e.currentTarget));
+$("rpall").addEventListener("click", e => approveInbox(inbox.filter(r => r.status === "waiting" && !oddMeter(r)).map(r => r.report_id), e.currentTarget));
 $("rpwait").addEventListener("click", e => { const b = e.target.closest("button[data-ap]"); if (b) approveInbox([b.dataset.ap], b); });
 // A message to that one driver, in their app and as a notification. What it says is shown in 点呼 > 一斉指示, like any other.
 $("rpmiss").addEventListener("click", async e => {
@@ -467,7 +470,7 @@ const shift = n => setDay(addDays(day, n));
 $("dprev").addEventListener("click", () => shift(-1)); $("dnext").addEventListener("click", () => shift(1));
 async function loadToday() {
   if (day > localDay()) { day = localDay(); $("day").value = day; dayLabel(); }   // 作業 can be on a coming day
-  [board, alerts, tracks, speed, vans, comp, todayJobs, inbox] = await Promise.all([api.board(), api.alerts().then(x => { alertsBad = false; return x; }, () => { alertsBad = true; return []; }), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => []), api.reportInbox().catch(() => null)]);
+  [board, alerts, tracks, speed, vans, comp, todayJobs, inbox] = await Promise.all([api.board(), api.alerts().then(x => { alertsBad = false; return x; }, () => { alertsBad = true; return []; }), api.tracks(), api.speed(), api.vehicles(), api.compliance(), api.dayJobs(day).catch(() => []), api.reportInbox().then(x => { inboxBad = false; return x; }, () => { inboxBad = true; return null; })]);
   vans = vans.filter(v => !v.retired_on);
   rollBadge();
   if (isToday()) jobBadge(todayJobs);
@@ -793,8 +796,28 @@ $("vretire").addEventListener("click", async () => {
   try { await api.updateVehicle(v.id, { retired_on: v.retired_on ? null : localDay() }); $("vdlg").close(); await loadVehicles(); } catch (err) { $("verr").textContent = "保存できませんでした。" + err.message; }
 });
 // ---------- invites, 氏名, holidays, incidents ----------
-$("iform").addEventListener("submit", async e => { e.preventDefault();
-  try { const c = await api.createInvite($("iname").value.trim()); $("icode").hidden = false; $("icode").textContent = c; $("iname").value = ""; } catch (err) { alertErr(err); } });
+let icodes = [];
+const inviteText = x => `${x.name}さん\nKaidō Fleetアプリの招待コード：${x.code}\n1回のみ有効、有効期限は7日です。`;
+$("iform").addEventListener("reset", () => { icodes = []; $("icodes").hidden = true; $("icodes").innerHTML = ""; $("ierr").textContent = ""; });
+$("iform").addEventListener("submit", async e => {
+  e.preventDefault(); $("ierr").textContent = "";
+  const names = $("iname").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean), b = e.submitter;
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice) { $("ierr").textContent = `「${twice}」が2回入っています。`; return; }
+  if (b) b.disabled = true;
+  try {
+    icodes = [...icodes, ...await api.createInvites(names)]; $("iname").value = "";
+    $("icodes").innerHTML = `<table class="codes"><thead><tr><th>氏名</th><th>招待コード</th><th></th></tr></thead><tbody>${icodes.map((x, i) => `<tr><td>${esc(x.name)}</td><td><b class="mono">${esc(x.code)}</b></td><td class="act"><button class="btn ghost sm" type="button" data-ic="${i}">案内文をコピー</button></td></tr>`).join("")}</tbody></table>
+      ${icodes.length > 1 ? `<button class="btn ghost sm" type="button" data-ic="all">全員分をコピー</button>` : ""}`;
+    $("icodes").hidden = false;
+  } catch (err) { $("ierr").textContent = err.message; }
+  if (b) b.disabled = false;
+});
+$("icodes").addEventListener("click", async e => {
+  const b = e.target.closest("[data-ic]"); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.ic === "all" ? icodes.map(x => `${x.name}\t${x.code}`).join("\n") : inviteText(icodes[+b.dataset.ic])); b.textContent = "コピーしました"; }
+  catch { $("ierr").textContent = "コピーできませんでした。コードを選択してコピーしてください。"; }
+});
 $("rename").addEventListener("click", () => { $("nname").value = $("user").textContent; $("namedlg").showModal(); });
 $("ncancel").addEventListener("click", () => $("namedlg").close());
 $("nform").addEventListener("submit", async e => { e.preventDefault();
@@ -1015,6 +1038,8 @@ Object.assign(api0, {
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async cancelJob(id) { if (!live) return; const { error } = await sb.rpc("cancel_job", { p_job: id }); if (error) throw error; },
+  async updateJob(a) { const { data, error } = await sb.rpc("update_job", a); if (error) throw error; return data; },
+  async jobSeen(id) { const { data, error } = await sb.rpc("job_seen", { p_job: id }); if (error) throw error; return data; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
   async sites() { const { data, error } = await sb.rpc("site_list"); if (error) throw error; return data || []; },
   async site(id) { const { data, error } = await sb.rpc("site_detail", { p_location: id }); if (error) throw error; return data; },
@@ -1101,6 +1126,8 @@ function jobMap(j) {
     if (pts.length > 1) fitTo(jmap, pts, 50); else jmap.jumpTo({ center: [j.lon, j.lat], zoom: 14.5 });
   });
 }
+// Did the driver see it? Today's changes go to the phone; later days appear in the app that morning.
+const seenText = (x, j) => x?.seen_at ? `${hm(x.seen_at)} 本人が確認` : x ? `<span class="wa">未確認</span>（${hm(x.sent_at)} 送信）` : day > localDay() ? "当日、アプリに表示されます" : "アプリに表示（通知なし）";
 async function showJob(id) {
   jsel = id; gantt();
   const j = jobs.find(x => x.id === id); if (!j) return;
@@ -1109,11 +1136,12 @@ async function showJob(id) {
   const t = (a, b) => a ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   const box = $("jdetail");
   const render = () => {
-    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}${["open", "assigned"].includes(j.status) ? `<button class="btn ghost sm" data-cancel>作業を取り消す</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
+    box.innerHTML = `<div class="ch"><h2>${esc(j.kind_ja)}<span class="pill ${j.status}">${STATUS[j.status]}</span>${SLA[j.sla] && !["done", "parts"].includes(j.status) ? `<span class="pill late">${SLA[j.sla]}</span>` : ""}</h2><span class="row">${["open", "assigned", "on_site"].includes(j.status) && day === localDay() ? `<button class="btn ghost sm" data-share title="お客様がログインなしで開ける、到着予定のページのリンクをコピーします">到着予定を送る</button>` : ""}${["open", "assigned"].includes(j.status) ? `<button class="btn ghost sm" data-jedit>変更</button><button class="btn ghost sm" data-cancel>作業を取り消す</button>` : ""}<a class="btn ghost sm" href="#sites" data-site="${esc(j.location_id)}">詳細</a></span></div>
       <p class="jt"><b>${esc(j.site)}</b>　${esc(j.title)}</p>
       <dl class="jd">${t("住所", esc(j.address || "—"))}${t("機器", esc(j.model || j.equipment || "—"))}
-        ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : `${hm(j.window_start)}–${hm(j.window_end)}`)}
+        ${t(j.kind === "emergency" ? "受付" : "訪問枠", j.kind === "emergency" ? `${hm(j.created_at)}　4時間以内（${hm(j.due_at)}まで）` : j.window_start ? `${hm(j.window_start)}–${hm(j.window_end)}` : `${hm(j.window_end || j.due_at)}まで`)}
         ${t("担当", j.vehicle ? `<span class="van" style="background:${esc(j.ink)}"></span>${esc(j.vehicle)}　${esc(j.driver || "")}` : `<span class="wa">未手配</span>`)}
+        ${j.status === "assigned" && j.driver ? `<dt>連絡</dt><dd id="jseen" class="mut">…</dd>` : ""}
         ${j.arrived_at ? t("到着", `${hm(j.arrived_at)}${j.kind === "emergency" ? `（受付から${dur(mins(j.created_at, j.arrived_at))}）` : ""}${j.finished_at ? `　完了 ${hm(j.finished_at)}・作業 ${dur(mins(j.arrived_at, j.finished_at))}` : ""}`) : ""}
         ${j.result_note ? t("報告", esc(j.result_note)) : ""}${j.parts ? t("部品", esc(j.parts)) : ""}
         ${j.access_note ? t("現場メモ", esc(j.access_note)) : ""}</dl>
@@ -1122,15 +1150,16 @@ async function showJob(id) {
   };
   render(); jobMap(j);
   if (["on_site", "done", "parts"].includes(j.status)) jobReport(j); else jobLast(j);
+  if ($("jseen")) api.jobSeen(id).then(x => { if (jsel === id && $("jseen")) $("jseen").innerHTML = seenText(x, j); }).catch(() => { if (jsel === id && $("jseen")) $("jseen").textContent = "確認できませんでした"; });
   if (!canAssign) return;
-  try { near = await api.nearby(j.id); } catch (err) { $("near").innerHTML = `<p class="mut">検索できませんでした：${esc(err.message)}</p>`; return; }
+  try { near = (await api.nearby(j.id)).sort((a, b) => (a.km == null) - (b.km == null)); } catch (err) { $("near").innerHTML = `<p class="mut">検索できませんでした：${esc(err.message)}</p>`; return; }
   if (jsel !== id) return;
   // A plain table, person first: who, what they are doing now, how long until they could be there, what is left today.
   // Sorted by arrival, so the first row is the quickest; no badge needed to say so.
   $("near").innerHTML = near.length ? `<table class="neart stack"><thead><tr><th>担当者</th><th>現在の状況</th><th class="num">到着まで</th><th class="num">本日残り</th><th></th></tr></thead><tbody>${near.slice(0, 5).map((n, i) => `<tr>
       <td><b>${esc(n.driver || "—")}</b><small><span class="van" style="background:${esc(n.ink)}"></span>${esc(n.vehicle)}</small></td>
       <td>${n.state === "作業中" ? `作業中（${hm(n.free_at)}終了予定）<small>${esc(n.busy_site)}</small>` : n.state === "営業所" ? "営業所で待機" : "移動中"}</td>
-      <td class="num"><b>${n.eta_min}分</b><small>${n.km} km</small></td>
+      <td class="num">${n.km == null ? `<span class="mut">位置情報なし</span>` : `<b>${n.eta_min}分</b><small>${n.km} km</small>`}</td>
       <td class="num">${n.left_today ? `${n.left_today}件<small>${n.next_at ? `次 ${hm(n.next_at)}` : ""}</small>` : `<span class="mut">なし</span>`}</td>
       <td class="act">${j.vehicle_id === n.vehicle_id ? `<span class="mut">担当中</span>` : `<button class="btn${i === 0 ? "" : " ghost"} sm" data-a="${esc(n.vehicle_id)}">手配する</button>`}</td></tr>`).join("")}</tbody></table>`
     : `<p class="mut">本日稼働中の車両はありません。</p>`;
@@ -1165,6 +1194,7 @@ $("jlist").addEventListener("click", e => { const b = e.target.closest("[data-j]
 $("jdetail").addEventListener("click", async e => {
   const s = e.target.closest("[data-site]"); if (s) { siteSel = s.dataset.site; return; }
   // 到着予定リンク: one link per job; the customer sees status and a rough time, never the map.
+  if (e.target.closest("[data-jedit]")) { openJobEdit(jobs.find(x => x.id === jsel)); return; }
   if (e.target.closest("[data-cancel]")) {
     const j = jobs.find(x => x.id === jsel); if (!j || !confirm(`${j.site}の作業を取り消しますか？元に戻せません。`)) return;
     try { await api.cancelJob(j.id); jsel = null; await loadJobs(); $("jfinding").innerHTML = `<b class="okb">${esc(j.site)}の作業を取り消しました。</b>`; } catch (err) { alertErr(err); }
@@ -1180,8 +1210,46 @@ $("jdetail").addEventListener("click", async e => {
   const a = e.target.closest("button[data-a]"); if (!a) return;
   a.disabled = true; a.textContent = "手配中…";
   try { const r = await api.assign(jsel, a.dataset.a); const id = jsel; await loadJobs(); showJob(id);
-        $("jfinding").innerHTML = `<b class="okb">${esc(r.vehicle)}に手配しました。</b>　${esc(r.driver || "")}さんのiPhoneに通知されます。`; }
+        $("jfinding").innerHTML = `<b class="okb">${esc(r.vehicle)}に手配しました。</b>　${r.driver ? (day === localDay() ? `${esc(r.driver)}さんのiPhoneに通知を送りました。` : `当日、${esc(r.driver)}さんのアプリに表示されます。`) : "担当者が決まっていません。この車両で点呼した人のアプリに表示されます。"}`; }
   catch (err) { a.disabled = false; a.textContent = "手配する"; alertErr(err); }
+});
+// 作業を変更: the customer calls to move a visit. Same visit, same van; the driver hears if it is today.
+let jedit = null;
+const jstTime = t => t ? new Date(t).toLocaleTimeString("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }) : "";
+async function openJobEdit(j) {
+  if (!j) return;
+  jedit = j; $("jeform").reset(); $("jeerr").textContent = "";
+  $("jesite").textContent = `${j.site}・${j.kind_ja}`; $("jetext").value = j.title || "";
+  const em = j.kind === "emergency"; $("jewhen").hidden = em;
+  for (const x of ["jeday", "jefrom", "jeto"]) $(x).required = !em;
+  $("jeday").min = localDay(); $("jeday").value = localDay(new Date(j.window_start || j.due_at || Date.now()));
+  if ($("jeday").value < localDay()) $("jeday").min = $("jeday").value;
+  $("jefrom").value = jstTime(j.window_start) || "09:00"; $("jeto").value = jstTime(j.window_end) || "17:00";
+  jedit = { ...j, was: [$("jeday").value, $("jefrom").value, $("jeto").value].join() }; j = jedit;
+  $("jenote").textContent = em ? "緊急修理の期限（受付から4時間）は変わりません。" : j.vehicle ? `担当は${j.vehicle}のままです。当日の変更は${j.driver ? `${j.driver}さん` : "担当者"}のiPhoneに通知します。` : "";
+  $("jeeq").innerHTML = `<option value="">—</option>`; $("jeeq").disabled = true;
+  $("jedlg").showModal();
+  try {
+    const d = await api.site(j.location_id); if (jedit !== j) return;
+    $("jeeq").innerHTML += (d?.equipment || []).map(e => `<option value="${esc(e.id)}">${esc(e.model || e.kind)}</option>`).join("");
+    const cur = (d?.equipment || []).find(e => e.kind === j.equipment && (e.model || null) === (j.model || null));
+    $("jeeq").value = cur?.id || ""; $("jeeq").disabled = false;
+  } catch { if (jedit === j) $("jeerr").textContent = "機器を読み込めませんでした。閉じてもう一度開いてください。"; }
+}
+$("jeform").addEventListener("submit", async e => {
+  e.preventDefault(); const j = jedit, b = e.submitter; if (!j) return;
+  if ($("jeeq").disabled) { $("jeerr").textContent = "機器を読み込んでいます。少し待ってから保存してください。"; return; }
+  const em = j.kind === "emergency", at = t => new Date(`${$("jeday").value}T${t}:00+09:00`).toISOString();
+  // Times left as they were are not sent: a visit with only a deadline must not get a made-up slot.
+  const keep = em || [$("jeday").value, $("jefrom").value, $("jeto").value].join() === j.was;
+  if (!keep && $("jeto").value <= $("jefrom").value) { $("jeerr").textContent = "終了は開始より後にしてください。"; return; }
+  if (b) b.disabled = true; $("jeerr").textContent = "";
+  try {
+    const r = await api.updateJob({ p_job: j.id, p_title: $("jetext").value.trim(), p_window_start: keep ? null : at($("jefrom").value), p_window_end: keep ? null : at($("jeto").value), p_equipment: $("jeeq").value || null });
+    $("jedlg").close(); day = r.day || day; jsel = j.id; await loadJobs();
+    $("jfinding").innerHTML = r.clash?.length ? `<b class="wa">変更しました。同じ車両の${r.clash.map(c => `${esc(c.site)}（${hm(c.start)}）`).join("、")}と時間が重なっています。</b>` : `<b class="okb">${esc(j.site)}の作業を変更しました。</b>`;
+  } catch (err) { $("jeerr").textContent = err.message; }
+  if (b) b.disabled = false;
 });
 const jdayLabel = () => { $("jdaytext").textContent = new Date(day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" }); $("jtitle").textContent = day === localDay() ? "今日の作業と手配" : `${md(day)}の作業`; };
 $("jprev").addEventListener("click", () => { day = addDays(day, -1); jsel = null; loadJobs(); });
@@ -1278,7 +1346,7 @@ $("sdetail").addEventListener("click", async e => {
   if (e.target.closest("[data-sedit]")) {
     const id = siteNow.id; let l; try { l = await api.siteRow(id); } catch (err) { return alertErr(err); }
     if (siteSel !== id) return;
-    $("seform").reset(); $("seerr").textContent = "";
+    $("seform").reset(); $("seerr").textContent = ""; delete $("seform").dataset.miss; $("seform").dataset.turn = +($("seform").dataset.turn || 0) + 1;
     for (const [f, k] of [["sename", "name"], ["secode", "external_id"], ["sekind", "kind"], ["secust", "customer"], ["seaddr", "address"], ["sephone", "phone"], ["sehours", "open_hours"], ["senote", "access_note"], ["semonths", "inspect_months"]]) $(f).value = l[k] ?? "";
     $("seform").dataset.id = id; $("seform").dataset.addr = l.address || ""; $("sekinds").innerHTML = [...new Set(siteList.map(s => s.kind).filter(Boolean))].map(k => `<option value="${esc(k)}">`).join("");
     $("sedlg").showModal(); return;
@@ -1295,11 +1363,13 @@ $("seform").addEventListener("submit", async e => {
   const same = siteList.find(s => s.id !== id && v.external_id && s.code === v.external_id);
   if (same) { $("seerr").textContent = `顧客コード ${v.external_id} は「${same.name}」で使われています。`; return; }
   b.disabled = true; $("seerr").textContent = "";
+  const turn = f.dataset.turn, gone = () => !$("sedlg").open || f.dataset.turn !== turn;   // closed, or opened again for another site
   try {
     let note = "";
     if (addr && addr !== f.dataset.addr && !demo) {
       $("seerr").textContent = "住所から地図上の位置を調べています…";
       const g = await gsi(addr).catch(() => null);
+      if (gone()) return;
       // Not found: keep nothing half-changed. The manager fixes the address or saves it knowing the pin stays.
       if (!g && f.dataset.miss !== addr) { f.dataset.miss = addr; $("seerr").textContent = "この住所の位置が見つかりませんでした。住所を直すか、もう一度「保存」を押すと、地図上の位置は元のまま住所だけ保存します。"; return; }
       if (g) { v.position = `SRID=4326;POINT(${g.at[0]} ${g.at[1]})`; if (g.rough) note = "番地まで見つからなかったため、地図上の位置は町名までです。"; }
