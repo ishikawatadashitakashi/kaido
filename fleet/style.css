@@ -784,3 +784,29 @@ main:focus{outline:none}
   .jl small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .jl.sel{background:var(--active)}
 }
+
+/* Round 33: 指導記録, 勤務時間, 機器の履歴, データの書き出し */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.inl{margin:0;position:relative}.inl select{min-width:140px}
+.cap{margin:0;padding:12px 16px;font-size:12px}
+.cap2{margin:8px 0 0;font-size:12px;min-height:18px}
+.ch .row,#exports .row{align-items:center}
+fieldset.who{border:0;margin:14px 0 0;padding:0;min-width:0}
+fieldset.who legend{padding:0;font-weight:600;font-size:13px;display:flex;gap:12px;align-items:center}
+#trwho{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;max-height:200px;overflow:auto;margin-top:6px}
+#trwho .chk{margin:0;min-height:32px}
+#trtable td.wrap{white-space:normal}#trtable td.wrap p{margin:2px 0 0;font-size:12px}
+#trtable td{vertical-align:top;padding-block:10px;height:auto}
+.names summary{cursor:pointer}
+.eqh td{background:var(--raised);white-space:normal}.eqh .visits{padding:8px 0}
+.eq .link{text-align:left;line-height:1.35}
+@media(max-width:820px){ #exports .row{flex-wrap:wrap} #hourscard .ch{flex-wrap:wrap;gap:8px} }
+.eq td .link{font-size:14px;color:var(--text);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--border-strong,var(--muted))}
+#hourscard{margin-bottom:var(--gap)}
+.swipe{display:none}
+#rerr{color:var(--warn)}
+@media(max-width:820px){
+  .swipe{display:block}
+  #exports>div:has(select){grid-template-columns:minmax(0,1fr)}
+  .eq{table-layout:fixed}.eq th,.eq td{padding:6px 8px;white-space:normal;overflow-wrap:anywhere}.eq th:first-child,.eq td:first-child{width:42%}.eq th:nth-child(2){width:24%}.eq th:nth-child(4){width:14%}.eq td .link{white-space:normal;font-size:13px}
+}

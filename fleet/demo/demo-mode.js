@@ -12,7 +12,7 @@
   window.Date = Frozen;
 
   const dir = document.currentScript.src.replace(/[^/]*$/, "");
-  const snap = fetch(dir + "demo.json").then(r => r.json());
+  const snap = fetch(dir + "demo.json?v=2").then(r => r.json());
   const NO = { message: "体験モードのため保存されません。" };
   const READS = { day_board: [], day_speed_events: [], van_stats: [], van_days: [], park_spots: [], route_plans_list: [], check_records: [],
     compliance_due: [], pending_checks: [], missing_post_checks: [], record_book: [], incident_list: [], route_plan_detail: null,
@@ -61,6 +61,31 @@
     }
     if (name === "set_licence") { const l = (s.licences || []).find(x => x.user_id === args.p_user); if (l) { const dl = Math.round((Date.parse(args.p_expires) - BASE) / 864e5); Object.assign(l, { class: args.p_class, expires_on: args.p_expires, checked_on: args.p_checked, days_left: dl, status: dl < 0 ? "expired" : dl <= 30 ? "soon" : "ok", check_old: false, number_last4: args.p_number ? String(args.p_number).slice(-4) : l.number_last4 }); } return { data: null, error: null }; }
     // Round 19: 到着予定リンク. The demo opens the sample customer page.
+    // Round 33: 指導記録, 勤務時間, 機器の履歴
+    const T = s.trainings ||= (() => { const ds = s.tables.members.filter(m => m.role === "driver"), at = f => ds.filter(f).map(m => ({ user_id: m.user_id, name: m.display_name }));
+      return [{ id: "t2", held_on: "2026-12-07", topic: "冬道の運転と車間距離", note: "凍結しやすい橋と日陰、チェーンの付け方を確認。", attendees: at((_, i) => i !== 6 && i !== 10), created_name: "佐藤 一郎", alerts: 0 },
+        { id: "t1", held_on: "2026-11-24", topic: "個別指導：速度超過 64 km/h（制限 50 km/h）", note: "制限速度の遵守を指導。次の訪問に遅れるときは事務所へ電話する。", attendees: at(m => m.display_name === "田中 健"), created_name: "高橋 誠", alerts: 1 }]; })();
+    if (name === "training_list") return { data: clone(T), error: null };
+    if (name === "add_training") { T.unshift({ id: "t" + Date.now(), held_on: args.p_held, topic: args.p_topic, note: args.p_note, attendees: s.tables.members.filter(m => args.p_attendees.includes(m.user_id)).map(m => ({ user_id: m.user_id, name: m.display_name })), created_name: "佐藤 一郎", alerts: 0 }); T.sort((a, z) => a.held_on < z.held_on ? 1 : a.held_on > z.held_on ? -1 : 0); return { data: "ok", error: null }; }
+    if (name === "coach_alert" || name === "resolve_alert") {
+      const a = s.tables.alerts.find(x => x.id === (args.p_alert || args.alert_id)); if (!a) return { data: null, error: NO };
+      a.resolved_at = new Date().toISOString();
+      if (name === "coach_alert") { const m = s.tables.members.find(x => x.user_id === a.driver_id); T.unshift({ id: "t" + Date.now(), held_on: "2026-12-18", topic: "個別指導：" + a.title, note: args.p_note, attendees: m ? [{ user_id: m.user_id, name: m.display_name }] : [], created_name: "佐藤 一郎", alerts: 1 }); }
+      return { data: "ok", error: null };
+    }
+    if (name === "hours_month") {
+      // Sample figures that follow each person's own visits and driving in the sample month.
+      const p = args.p_month.slice(0, 7), n = p === "2026-12" ? 15 : p === "2026-11" ? 22 : 0;
+      if (!n) return { data: [], error: null };
+      const st = s.rpc[Object.keys(s.rpc).find(x => x.startsWith("service_stats|"))].by_person || [], r1 = x => Math.round(x * 10) / 10;
+      return { error: null, data: st.map((v, i) => { const span = 9.1 + (+v.site_h + +v.drive_h) / 24 * .12 + (i * 7 % 5) * .17, over = n * Math.max(0, span - 9), y = over + (i * 13 % 7) * 9 + 60, id = s.tables.members.find(m => m.display_name === v.name)?.user_id;
+        return { user_id: id, name: v.name, days: n, drive_h: r1(v.drive_h * n / 24), site_h: r1(v.site_h * n / 24), span_h: r1(span * n), break_h: n, work_h: r1((span - 1) * n), over_h: r1(over), over_year_h: r1(y), warn: over >= 45 ? "月45時間を超えています（目安）" : over >= 36 ? "月45時間に近づいています（目安）" : null }; }).sort((a, z) => z.over_h - a.over_h) };
+    }
+    if (name === "equipment_history") {
+      for (const q in s.rpc) if (q.startsWith("site_detail|")) { const e = s.rpc[q].equipment.find(x => x.id === args.p_equipment);
+        if (e) return { data: { ...e, jobs: s.rpc[q].visits.filter(v => v.equipment === e.kind && ["done", "parts"].includes(v.status)).map(v => ({ at: v.finished_at || v.at, kind_ja: v.kind_ja, title: v.title, status: v.status, note: v.note, parts: v.parts, driver: v.driver })) }, error: null }; }
+      return { data: null, error: NO };
+    }
     if (name === "share_job") return { data: "demo", error: null };
     if (name === "driver_day_status") return { data: [], error: null };
     if (name === "instruction_list") return { data: clone(s.instr ||= [{ id: "i1", body: "本日は路面凍結のおそれがあります。橋の上と日陰は速度を落としてください。", created_at: "2026-12-17T22:45:00Z", created_name: "佐藤 一郎", total: 12, acked: 10, acks: [], waiting: [{ user_id: "a", name: "中村 亮" }, { user_id: "b", name: "山田 陽介" }] }]), error: null };

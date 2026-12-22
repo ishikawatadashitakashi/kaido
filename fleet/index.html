@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=46" rel="stylesheet">
+<link href="style.css?v=47" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -94,7 +94,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
-    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
+    <div class="scroll"><table id="stable" class="stack"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
    <div class="card" id="sdetail"><p class="empty">現場を選択すると、設置機器と訪問履歴が表示されます。</p></div>
   </div>
  </section>
@@ -199,6 +199,14 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <button class="btn">追加</button>
   </form>
   <details class="more" id="hbox"><summary id="hsum">休日</summary><div class="list" id="hlist"></div></details>
+   <div class="title sec"><div><h2>データの書き出し</h2><details class="tip"><summary aria-label="説明"></summary><p>登録したデータは、いつでも会社の手元に保存できます。車両と顧客のCSVは、「CSVから取り込む」と同じ見出しなので、Excelで直してそのまま取り込めます。酒気帯び確認記録簿のCSVは「記録簿」にあります。</p></details></div></div>
+  <div class="card list" id="exports">
+   <div><div><b>車両</b><p>車両名、ナンバー、車検・点検・保険の期限</p></div><button class="btn ghost" type="button" data-exp="vehicles">CSVを保存</button></div>
+   <div><div><b>顧客と機器</b><p>現場、住所、連絡先、機器の型式・製造番号・設置日</p></div><button class="btn ghost" type="button" data-exp="sites">CSVを保存</button></div>
+   <div><div><b>作業</b><p>訪問、担当者、到着・完了、報告、部品</p></div><span class="row"><label class="inl"><span class="vh">作業の月</span><select id="expmonth"></select></label><button class="btn ghost" type="button" data-exp="jobs">CSVを保存</button></span></div>
+   <div><div><b>安全運転の指導記録</b><p>実施日、内容、参加者</p></div><button class="btn ghost" type="button" data-exp="trainings">CSVを保存</button></div>
+  </div>
+  <p class="mut cap2" id="expmsg" role="status"></p>
  </section>
 
  <section id="v-insights" class="view" hidden>
@@ -238,6 +246,11 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    </div>
    <div class="card mapwrap small"><div id="smap" role="region" aria-label="停車場所"></div></div>
   </div>
+  <div class="card" id="hourscard">
+   <div class="ch"><h2>勤務時間の目安</h2><span class="row"><label class="inl"><span class="vh">月</span><select id="hmonth"></select></label><button class="btn ghost sm" type="button" id="hcsv">CSV</button></span></div>
+   <p class="mut cap" id="hnote"></p>
+   <div class="scroll"><table id="htable" class="stack"><thead><tr><th>氏名</th><th class="num">勤務日</th><th class="num">拘束時間</th><th class="num">休憩（目安）</th><th class="num">労働時間</th><th class="num">8時間超の合計</th><th class="num">今年の累計</th><th>注意</th></tr></thead><tbody></tbody></table></div>
+  </div>
   <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
 
@@ -249,9 +262,22 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <span id="copied" class="mut"></span>
   </div>
   <p id="lastexp" class="mut lastexp"></p>
+  <p class="mut lastexp swipe">表は横に動かせます。</p>
   <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>事故・ヒヤリハット</h2><details class="tip"><summary aria-label="説明"></summary><p>ドライバーがアプリから報告した内容です。確認して対応を記録してください。</p></details></div></div>
   <div class="list" id="ilist"></div>
+  <div class="title sec"><div><h2>安全運転の指導記録</h2><details class="tip"><summary aria-label="説明"></summary><p>運転者への安全運転の指導は、安全運転管理者の業務のひとつです。朝礼や講習、速度超過のあとの個別指導を、日付・内容・参加者で残します。「今日」の速度超過を確認するときにも、そのまま記録できます。</p></details></div><button class="btn ghost" type="button" id="tradd">指導を記録</button></div>
+  <p id="trgap" class="mut lastexp"></p>
+  <div class="scroll"><table id="trtable" class="stack"><thead><tr><th>実施日</th><th>内容</th><th>参加者</th><th>記録者</th></tr></thead><tbody></tbody></table></div>
+  <dialog id="trdlg"><form id="trform">
+   <h2>安全運転の指導を記録</h2>
+   <label>実施日<input id="trday" type="date" required></label>
+   <label>内容<input id="trtopic" required maxlength="100" placeholder="例：冬道の運転と車間距離"></label>
+   <label>メモ<textarea id="trnote" rows="2" maxlength="500" placeholder="使った資料、出た質問など"></textarea></label>
+   <fieldset class="who"><legend>参加者 <button class="link" type="button" id="trall">全員を選ぶ</button></legend><div id="trwho"></div></fieldset>
+   <p class="err" id="trerr"></p>
+   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">記録する</button></div>
+  </form></dialog>
  </section>
 
  <section id="v-team" class="view" hidden>
@@ -265,7 +291,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   </form>
  </dialog>
   <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
-  <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="ttable" class="stack"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div><button class="btn ghost" type="button" data-open="mdlg">選任を登録</button></div>
   <dialog id="mdlg"><form id="mform">
    <h2>安全運転管理者を登録</h2>
@@ -321,6 +347,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <label>あなたの確認の方法<select id="cmethod"><option value="" disabled selected>選んでください</option><option value="in_person">対面</option><option value="remote_video">ビデオ通話</option><option value="remote_phone">電話</option></select></label>
   <p class="mut" id="clate" hidden></p>
   <label class="chk"><input type="checkbox" id="cunlock"> 車両のロックを解除</label>
+  <label class="chk" hidden><input type="checkbox" id="ccoach"> 安全運転の指導記録にも残す</label>
   <div class="row end"><button value="cancel" class="btn ghost" type="button" id="ccancel">キャンセル</button><button class="btn" value="ok" id="cok">記録する</button></div>
  </form>
 </dialog>
@@ -376,8 +403,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=31"></script>
+<script src="demo/demo-mode.js?v=32"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=60"></script>
+<script src="app.js?v=61"></script>
 </body>
 </html>

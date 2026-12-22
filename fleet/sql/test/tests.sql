@@ -436,6 +436,78 @@ select pg_temp.ok('finish_drive with a fast-clock last point works', pg_temp.run
 reset role;
 select pg_temp.ok('finish_drive end clamped to now', (select ended_at is not null and ended_at <= now() from drives where id = :'drivefast'));
 
+-- ================= 0030: hours and coaching =================
+select pg_temp.ok('break: none up to 6 h, 45 min, 1 h over 8 h of work', legal_break_h(6) = 0 and legal_break_h(6.5) = 0.5 and legal_break_h(8) = 0.75 and legal_break_h(8.75) = 0.75 and legal_break_h(9) = 1 and legal_break_h(12) = 1);
+select pg_temp.as_user(:C); set role authenticated;
+select create_invite('勤務 太郎') as inv_h \gset
+reset role;
+\set H '''aaaaaaaa-0000-0000-0000-00000000001a'''
+insert into auth.users (id) values (:H) on conflict do nothing;
+select pg_temp.as_user(:H); set role authenticated;
+select join_company(:'inv_h', '勤務 太郎') is not null;
+reset role;
+-- March 2025: a 9.5 h day (0.5 h over), a 12 h day (3 h over) and a 5 h day (no break). No other rows in that month.
+set fleet.seeding = 'on';
+insert into drives (company_id, vehicle_id, driver_id, started_at, ended_at)
+select :'coc', (select id from vehicles where company_id = :'coc' limit 1), :H, d::timestamptz, d::timestamptz + make_interval(mins => m)
+from (values ('2025-03-03 08:30+09', 570), ('2025-03-04 08:00+09', 720), ('2025-03-05 09:00+09', 300)) v(d, m);
+set fleet.seeding = 'off';
+select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('hours: breaks come off work and overtime', (select days = 3 and span_h = 26.5 and break_h = 2.0 and work_h = 24.5 and over_h = 3.5 and over_year_h = 3.5 and warn is null from hours_month('2025-03-15') where user_id = :H),
+  (select h::text from hours_month('2025-03-15') h where user_id = :H));
+reset role;
+update members set active = false where user_id = :H;
+select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('hours: a person who left stays on the month they worked', exists (select 1 from hours_month('2025-03-15') where user_id = :H));
+select pg_temp.ok('hours: ... and not on later months', not exists (select 1 from hours_month('2025-04-15') where user_id = :H));
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('hours: company A does not see company C people', not exists (select 1 from hours_month('2025-03-15') where user_id = :H));
+reset role;
+select pg_temp.as_user(:B); set role authenticated;
+select pg_temp.ok('hours: a driver sees only their own row', (select count(*) = 1 and bool_and(user_id = :B) from hours_month()));
+select pg_temp.ok('training: driver cannot write or read the log', pg_temp.fails('select add_training(null, ''x'', null, null)') and (select count(*) from training_list()) = 0);
+reset role;
+insert into alerts (company_id, kind, title, body, driver_id) values (:'coa', 'speeding', '速度超過', 'y', :B) returning id as spd \gset
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('training: attendees of another company are dropped', pg_temp.run(format('select add_training(null, ''冬道の講習'', null, array[%L, %L]::uuid[])', :B, :D)) = 'ok');
+select pg_temp.ok('training: ... and the driver of this company is kept', (select jsonb_array_length(attendees) = 1 from training_list() where topic = '冬道の講習'));
+select pg_temp.ok('coach_alert then resolve_alert, as the dashboard calls them', pg_temp.run(format('select coach_alert(%L, ''速度を守る'')', :'spd')) = 'ok'
+  and pg_temp.run(format('select resolve_alert(%L, ''速度を守る'')', :'spd')) = 'ok');
+select pg_temp.ok('coach_alert left one record tied to the alert', (select count(*) = 1 and max(alerts) = 1 and max(note) = '速度を守る' from training_list() where topic like '個別指導：%'));
+reset role;
+select pg_temp.ok('coached alert is resolved', (select resolved_at is not null and training_id is not null from alerts where id = :'spd'));
+select pg_temp.as_user(:C); set role authenticated;
+select pg_temp.ok('company C cannot coach on company A alert', pg_temp.fails(format('select coach_alert(%L, ''x'')', :'spd')) and not exists (select 1 from training_list()));
+reset role;
+
+-- ================= 0031: how long the 到着予定 link lives =================
+insert into jobs (company_id, location_id, vehicle_id, driver_id, kind, title, window_start, window_end, status)
+values (:'coa', :'loca', :'vana', :B, 'repair', '先の予定', now() + interval '1 day', now() + interval '1 day 2 hours', 'assigned') returning id as jobl \gset
+select pg_temp.as_user(:A); set role authenticated;
+select share_job(:'jobl') as tokl \gset
+reset role;
+update jobs set shared_at = now() - interval '14 days' where id = :'jobl';
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);
+set role anon;
+select pg_temp.ok('eta: shared 14 days ago for a visit tomorrow -> works', (job_eta(:'tokl')->>'ok')::boolean);
+reset role;
+update jobs set status = 'done', finished_at = now() - interval '1 hour', window_end = now() - interval '2 hours' where id = :'jobl';
+set role anon;
+select pg_temp.ok('rating: link shared 14 days ago, visit done today -> accepted', (rate_by_token(:'tokl', 3)->>'ok')::boolean);
+reset role;
+update jobs set status = 'assigned', finished_at = null, window_start = now() - interval '9 days', window_end = now() - interval '8 days' where id = :'jobl';
+set role anon;
+select pg_temp.ok('eta: share and window both over 7 days ago -> dead', not (job_eta(:'tokl')->>'ok')::boolean);
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select pg_temp.ok('eta: sharing again keeps the same link', share_job(:'jobl') = :'tokl');
+reset role;
+select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);
+set role anon;
+select pg_temp.ok('eta: ... and brings it back to life', (job_eta(:'tokl')->>'ok')::boolean);
+reset role;
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;

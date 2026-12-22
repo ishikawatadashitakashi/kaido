@@ -7,7 +7,7 @@ run(){ out=$(su postgres -c "psql -q -v ON_ERROR_STOP=1 -d fleet -f $1" 2>&1); r
 su postgres -c "dropdb --if-exists fleet; createdb fleet"
 run $HERE/stub2.sql
 for f in $BASE/00{01..17}_*.sql $REPO/0019_round15.sql; do run $f; done
-for pass in 1 2; do echo "--- pass $pass"; for f in $REPO/002[1-9]_*.sql; do run $f; done; done
+for pass in 1 2; do echo "--- pass $pass"; for f in $REPO/002[1-9]_*.sql $REPO/00[3-9][0-9]_*.sql; do run $f; done; done
 echo "--- tests"; out=$(su postgres -c "psql -q -t -d fleet -f $HERE/tests.sql" 2>&1); rc=$?
 echo "$out" | grep -iE "passed|failed|error|^ *[0-9]+ \|" | tail -30; [ $rc = 0 ] || fail=1
 echo "RESULT: $([ $fail = 0 ] && echo PASS || echo FAIL)"; exit $fail

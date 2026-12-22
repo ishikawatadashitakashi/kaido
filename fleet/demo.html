@@ -43,7 +43,7 @@ $("go").onclick = async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { say("先にダッシュボードでログインしてください。"); $("log").innerHTML += ' <a href="./">ダッシュボードへ</a>'; $("go").disabled = false; return; }
     say("データを読み込み中…");
-    const all = await (await fetch("demo-data.json?v=5")).json();
+    const all = await (await fetch("demo-data.json?v=6")).json();
     say("いまのサンプルを消しています…");
     for (let i = 0; i < 200; i++) { if (await rpc("fleet_demo2_clear") === "done") break; fill(0.02 + i * 0.004); }
     say("車両と顧客を登録中…");
