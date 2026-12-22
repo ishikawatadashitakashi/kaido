@@ -1115,7 +1115,7 @@ function gantt() {
     const w = Math.max(1.6, jpos(e) - jpos(s));
     const cls = ["g-job", j.status, j.kind === "emergency" ? "em" : "", (j.sla === "breach" || j.sla === "risk") && !["cancelled", "done"].includes(j.status) ? "late" : "", jsel === j.id ? "sel" : ""].join(" ");
     const win = j.window_start && j.window_end && j.kind !== "emergency" ? `<i class="g-win" style="left:${jpos(j.window_start)}%;width:${jpos(j.window_end) - jpos(j.window_start)}%"></i>` : "";
-    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" data-code="${({ "定期点検": "点", "修理": "修", "設置": "設", "部品納品": "納" })[j.kind_ja] || ""}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
+    return `${jsel === j.id ? win : ""}<button class="${cls}" data-j="${esc(j.id)}" style="top:${4 + j._lane * 28}px;left:${jpos(s)}%;width:${w}%;--ink:${esc(j.ink || "var(--warn)")}" data-code="${({ "定期点検": "点", "修理": "修", "設置": "設", "部品納品": "納", "洗浄": "洗" })[j.kind_ja] || ""}" title="${esc(`${hm(s)} ${j.site}・${j.kind_ja} ${j.title}（${STATUS[j.status]}${SLA[j.sla] ? "・" + SLA[j.sla] : ""}）`)}"><span>${esc(j.site)}</span></button>`;
   };
   if (!rows.size) $("gantt").innerHTML = `<p class="empty">車両を登録すると、担当者ごとの予定がここに表示されます。</p>`;
   else $("gantt").innerHTML = head + [...rows.entries()].map(([k, r]) => `<div class="g-row${k === "" ? " g-open" : ""}"><span class="g-van"><span class="van" style="background:${esc(r.ink)}"></span>${k === "" ? `${esc(r.name)}<small>${r.list.length}件</small>` : `${esc(r.driver || r.name)}<small>${r.driver ? esc(r.name) : ""}</small>`}</span><span class="g-track" style="height:${lanes(r.list) * 28 + 2}px">${hours.map(h => `<i class="g-h" style="left:${(h - JH0) / (JH1 - JH0) * 100}%"></i>`).join("")}${r.list.map(blk).join("")}${nowAt}</span></div>`).join("");
@@ -1124,7 +1124,7 @@ function gantt() {
   const all = [...rows.values()].flatMap(r => r.list).sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
   $("jlist").innerHTML = all.map(j => `<button class="jl${jsel === j.id ? " sel" : ""}" data-j="${esc(j.id)}"><span class="t">${carried(j) ? md(localDay(new Date(j.window_start || j.created_at))) : hm(startOf(j))}</span><span><b>${esc(j.site)}</b><small>${esc(j.title || "")}${j.vehicle ? `・${esc(j.driver || j.vehicle)}` : ""}</small></span>${(() => { const late = (j.sla === "breach" || j.sla === "risk") && !["done", "cancelled"].includes(j.status); return `<span class="pill${j.status === "open" || late ? "" : j.status === "done" ? " ok" : " n"}">${j.status === "open" ? "未手配" : late ? SLA[j.sla] : STATUS[j.status] || ""}</span>`; })()}</button>`).join("") || `<p class="empty">この日の作業はありません。</p>`;
 }
-// A block narrower than its text shows the kind's one-letter code (点 修 設 納); the name is in the tooltip.
+// A block narrower than its text shows the kind's one-letter code (点 修 設 納 洗); the name is in the tooltip.
 function tinyBlocks() { document.querySelectorAll("#gantt .g-job").forEach(b => { b.classList.toggle("tiny", b.offsetWidth < 70); b.classList.toggle("dot", b.offsetWidth < 18); }); }
 addEventListener("resize", tinyBlocks);
 function jobMap(j) {
@@ -1290,6 +1290,7 @@ let adDay = null, adPlan = null;
 async function adDraw() {
   const r = await api.assignDay(adDay, false), by = new Map(), names = l => l.map(v => `${esc(v.site)}${v.start ? `（${hm(v.start)}）` : ""}`).join("、");
   for (const v of r.assigned) { if (!by.has(v.vehicle)) by.set(v.vehicle, []); by.get(v.vehicle).push(v); }
+  for (const l of by.values()) l.sort((a, b) => (a.start || "") < (b.start || "") ? -1 : 1);
   const full = r.left.filter(v => v.why !== "nobody"), nobody = r.left.filter(v => v.why === "nobody");
   adPlan = r.assigned.map(v => ({ id: v.id, vehicle_id: v.vehicle_id, start: v.start })); $("adgo").hidden = !r.assigned.length;
   $("adbody").innerHTML = `<p><b>${md(r.day)}・${r.assigned.length}件</b>　移動と作業の時間を見込んで間に合う車両のうち、訪問先が近い車両を選んでいます。</p>
