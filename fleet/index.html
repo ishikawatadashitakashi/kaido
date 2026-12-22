@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=50" rel="stylesheet">
+<link href="style.css?v=51" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -91,7 +91,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 
  <section id="v-sites" class="view" hidden>
   <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
-   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
+   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn" type="button" id="planb">点検の予定を組む</button><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
     <div class="scroll"><table id="stable" class="stack"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
@@ -342,6 +342,18 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn">追加して手配へ</button></div>
  </form>
 </dialog>
+<dialog id="pldlg" class="wide" aria-labelledby="pltitle"><form id="plform">
+ <h2 id="pltitle">点検の予定を組む</h2>
+ <p class="mut" id="plhelp"></p>
+ <div id="plpick">
+  <div class="plbar"><input id="plq" type="search" placeholder="店名・住所で絞り込む" aria-label="現場を絞り込む"><button class="btn ghost sm" type="button" id="plnear" disabled>近くの現場も選ぶ</button><span class="mut" id="plcount"></span></div>
+  <div class="scroll pllist"><table id="pltable" class="pl"><thead><tr><th></th><th>現場</th><th>前回</th><th>点検の期限</th></tr></thead><tbody></tbody></table></div>
+  <div class="three"><label>訪問日<input id="plday" type="date" required></label><label>最初の訪問<input id="plfrom" type="time" step="600" value="09:00" required></label><label>車両<select id="plvan"></select></label></div>
+ </div>
+ <div id="plshow" hidden></div>
+ <p id="plerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn ghost" type="button" id="plback" hidden>選び直す</button><button class="btn" id="plgo">順番と時間を見る</button></div>
+</form></dialog>
 <dialog id="jedlg" aria-labelledby="jetitle"><form id="jeform">
  <h2 id="jetitle">作業を変更</h2>
  <p class="mut" id="jesite"></p>
@@ -448,8 +460,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=36"></script>
+<script src="demo/demo-mode.js?v=38"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=66"></script>
+<script src="app.js?v=67"></script>
 </body>
 </html>

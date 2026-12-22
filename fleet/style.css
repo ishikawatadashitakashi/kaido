@@ -825,3 +825,17 @@ dialog.wide{width:min(920px,94vw)}
 .codes .act{text-align:right;padding-right:0;white-space:nowrap}
 .codes .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;user-select:all}
 #icodes{max-height:40vh;overflow:auto}
+
+/* 点検の予定を組む */
+.plbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.plbar input{flex:1 1 200px;margin:0}
+.pllist{max-height:38vh;overflow:auto;border:1px solid var(--rule);border-radius:6px;margin-bottom:12px}
+.pl{width:100%}.pl th,.pl td{height:auto;padding:8px 10px}.pl td:nth-child(2){white-space:normal;min-width:10em}.pl td small{display:block;color:var(--muted);font-size:12px}
+.pl thead th{position:sticky;top:0;background:var(--sheet);border-top:0;font-size:12px}.pl input[type=checkbox]{width:18px;height:18px;margin:0;display:block}
+.pl label{display:contents}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:600px){.three{grid-template-columns:1fr 1fr}.three label:last-child{grid-column:1/-1}.pl th,.pl td{padding:8px 6px}}
+@media(max-width:600px){
+  #v-sites .title .row{flex-wrap:wrap}#v-sites .title .search{flex:1 0 100%}#v-sites .title .btn{white-space:nowrap}
+  #pltable th:nth-child(3),#pltable td:nth-child(3){display:none}
+  #plform .row.end{flex-wrap:wrap}#plform .row.end .btn{flex:0 0 auto}
+}

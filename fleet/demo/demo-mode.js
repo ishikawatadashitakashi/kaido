@@ -12,7 +12,14 @@
   window.Date = Frozen;
 
   const dir = document.currentScript.src.replace(/[^/]*$/, "");
-  const snap = fetch(dir + "demo.json?v=2").then(r => r.json());
+  const snap = fetch(dir + "demo.json?v=2").then(r => r.json()).then(s => {
+    // Inspections coming due: 22 sites seen lately for repairs only, so 点検の予定を組む has something to plan.
+    const at = new Map(), insp = new Set();
+    for (const q in s.rpc) if (q.startsWith("day_jobs|")) for (const j of s.rpc[q] || []) { if (j.lat) at.set(j.location_id, [j.lon, j.lat]); if (j.kind === "inspection") insp.add(j.location_id); }
+    s.pos = at; s.tables.locations = [...at].map(([id, coordinates]) => ({ id, kind: "x", position: { coordinates } }));
+    (s.rpc["site_list|{}"] || []).filter(x => at.has(x.id) && !insp.has(x.id)).slice(0, 22).forEach((x, i) => { x.next = new Date(BASE + (i * 7 % 36 - 8) * 864e5).toISOString(); });
+    return s;
+  });
   const NO = { message: "体験モードのため保存されません。" };
   const READS = { day_board: [], day_speed_events: [], van_stats: [], van_days: [], park_spots: [], route_plans_list: [], check_records: [],
     compliance_due: [], pending_checks: [], missing_post_checks: [], record_book: [], incident_list: [], route_plan_detail: null,
@@ -108,6 +115,19 @@
       const clash = !j.vehicle_id ? [] : lists.flat().filter(o => o.id !== j.id && o.vehicle_id === j.vehicle_id && ["assigned", "on_site"].includes(o.status) && o.window_start < j.window_end && o.window_end > j.window_start).map(o => ({ site: o.site, start: o.window_start }));
       (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
       return { data: { day: now, clash }, error: null };
+    }
+    if (name === "plan_inspections") {
+      const left = (s.rpc["site_list|{}"] || []).filter(x => args.p_sites.includes(x.id)), ss = [], kms = [], km = (a, b) => a && b ? Math.hypot((a[0] - b[0]) * 0.81, a[1] - b[1]) * 111 : 2;
+      for (let here = [139.7300, 35.6197]; left.length;) { left.sort((a, b) => km(here, s.pos.get(a.id)) - km(here, s.pos.get(b.id))); const x = left.shift(), p = s.pos.get(x.id); kms.push(Math.round(km(here, p) * 10) / 10); ss.push(x); here = p || here; }
+      let t = Date.parse(`${args.p_day}T${args.p_start.slice(0, 5)}:00+09:00`); const v = s.tables.vehicles.find(x => x.id === args.p_vehicle), late = Date.parse(`${args.p_day}T18:00:00+09:00`);
+      const visits = ss.map((x, i) => { const r = { id: x.id, job: `pl${t}${i}`, site: x.name, address: x.address, open_hours: null, start: new Date(t).toISOString(), end: new Date(t + 36e5).toISOString(), km: kms[i], late: t + 3e6 > late }; t += 36e5 + Math.max(0, Math.round((kms[i + 1] || 0) * 4.5 / 10) - 1) * 6e5;
+        if (new Date(t + 9 * 36e5).getUTCHours() === 12) t += 36e5; return r; });
+      if (args.p_save) {
+        const b = (s.rpc[Object.keys(s.rpc).find(x => x.startsWith("board"))] || []).find(x => x.vehicle_id === args.p_vehicle || x.id === args.p_vehicle), l = s.rpc[key("day_jobs", { p_day: args.p_day })] ||= [];
+        for (const r of visits) { const x = ss.find(q => q.id === r.id); x.next_booked = true; x.next = r.start;
+          l.push({ id: r.job, kind: "inspection", kind_ja: "定期点検", priority: "scheduled", title: "定期点検", status: v ? "assigned" : "open", window_start: r.start, window_end: r.end, start: r.start, due_at: r.end, created_at: new Date().toISOString(), est_min: 50, vehicle_id: v?.id ?? null, vehicle: v?.name ?? null, ink: v?.ink ?? null, driver: b?.driver ?? null, location_id: x.id, site: x.name, address: x.address, lon: s.pos.get(x.id)?.[0], lat: s.pos.get(x.id)?.[1], sla: "ok" }); }
+      }
+      return { data: { day: args.p_day, visits, moved: 0, holiday: false }, error: null };
     }
     if (name === "job_seen") return { data: clone((s.seen ||= {})[args.p_job] ?? null), error: null };
     if (name === "create_invites") return { data: args.p_names.map((n, i) => ({ name: n, code: "DEMO" + String(i + 1).padStart(2, "0") })), error: null };

@@ -634,6 +634,30 @@ reset role;
 select pg_temp.as_user(:A); update jobs set driver_id = :D where id = :'k36'; update jobs set window_start = now(), window_end = now() + interval '1 hour' where id = :'k36'; update jobs set status = 'cancelled' where id = :'k36';
 select pg_temp.ok('notice: a cancelled visit tells its driver', exists (select 1 from instructions where job_id = :'k36' and targets = array[:D::uuid] and body like '作業が取り消されました%'));
 
+-- 0037: plan a day of inspections
+reset role;
+select pg_temp.as_user(:A); set role authenticated;
+select import_sites('[{"row":2,"name":"近い店","code":"P1","lat":35.6205,"lng":139.7305,"kind":"飲食店"},{"row":3,"name":"遠い店","code":"P3","lat":35.70,"lng":139.80,"kind":"飲食店"},{"row":4,"name":"中間の店","code":"P2","lat":35.65,"lng":139.75,"kind":"飲食店"}]');
+reset role; update offices set depot = 'SRID=4326;POINT(139.73 35.62)' where company_id = (select company_id from members where user_id = :A); set role authenticated;
+select array_agg(id order by external_id desc) as p37 from locations where external_id in ('P1', 'P2', 'P3') \gset
+select plan_inspections(:'p37', :'today'::date + 3, '09:00') as r37 \gset
+select pg_temp.ok('plan: nearest first, then the next nearest', (select string_agg(v->>'site', ',') from jsonb_array_elements(:'r37'::jsonb->'visits') v) = '近い店,中間の店,遠い店', :'r37');
+select pg_temp.ok('plan: starts at the asked time and never overlaps', (select min((v->>'start')::timestamptz) = (:'today'::date + 3 + time '09:00') at time zone 'Asia/Tokyo' and count(distinct v->>'start') = 3 from jsonb_array_elements(:'r37'::jsonb->'visits') v));
+select pg_temp.ok('plan: looking does not book anything', not exists (select 1 from jobs where location_id = any(:'p37'::uuid[])));
+select pg_temp.ok('plan: not today or earlier', pg_temp.fails(format('select plan_inspections(%L, %L)', :'p37', :'today'::date)));
+select pg_temp.ok('plan: a day that cannot fit is refused', pg_temp.fails(format('select plan_inspections(%L, %L, ''20:30'')', :'p37', :'today'::date + 3)));
+select create_job((:'p37'::uuid[])[1], 'repair', '先約', 'scheduled', (:'today'::date + 3 + time '09:30') at time zone 'Asia/Tokyo', (:'today'::date + 3 + time '11:00') at time zone 'Asia/Tokyo') as b37 \gset
+reset role; update jobs set vehicle_id = :'vana', driver_id = :B, status = 'assigned' where id = :'b37'; set role authenticated;
+select pg_temp.ok('plan: goes round the van''s other visit', (select min((v->>'start')::timestamptz) >= (:'today'::date + 3 + time '11:00') at time zone 'Asia/Tokyo' from jsonb_array_elements(plan_inspections(:'p37', :'today'::date + 3, '09:00', :'vana')->'visits') v));
+select plan_inspections(:'p37', :'today'::date + 3, '09:00', :'vana', true);
+select pg_temp.ok('plan: books them on the van', (select count(*) = 3 and bool_and(status = 'assigned' and vehicle_id = :'vana' and kind = 'inspection') from jobs where location_id = any(:'p37'::uuid[]) and kind = 'inspection'));
+select pg_temp.ok('plan: pressing twice does not book twice', pg_temp.fails(format('select plan_inspections(%L, %L, ''09:00'', null, true)', :'p37', :'today'::date + 4)));
+select pg_temp.as_user(:B);
+select pg_temp.ok('plan: a driver cannot', pg_temp.fails(format('select plan_inspections(%L, %L)', :'p37', :'today'::date + 5)));
+select pg_temp.as_user(:C);
+select pg_temp.ok('plan: another company cannot', pg_temp.fails(format('select plan_inspections(%L, %L)', :'p37', :'today'::date + 5)));
+reset role;
+
 -- ================= result =================
 \pset tuples_only off
 select n, name, left(detail, 900) as detail from r where not ok order by n;

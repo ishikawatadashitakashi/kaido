@@ -1038,6 +1038,9 @@ Object.assign(api0, {
   async shareJob(id) { const { data, error } = await sb.rpc("share_job", { p_job: id }); if (error) throw error; return data; },
   async assign(id, v) { const { data, error } = await sb.rpc("assign_job", { p_job: id, p_vehicle: v }); if (error) throw error; return data; },
   async cancelJob(id) { if (!live) return; const { error } = await sb.rpc("cancel_job", { p_job: id }); if (error) throw error; },
+  async planInspections(a) { const { data, error } = await sb.rpc("plan_inspections", a); if (error) throw error; return data; },
+  async sitePos() { if (demo) return (await sb.from("locations").select("id, position")).data || [];
+    return allRows("locations", "id, position", q => q.not("kind", "is", null)); },
   async updateJob(a) { const { data, error } = await sb.rpc("update_job", a); if (error) throw error; return data; },
   async jobSeen(id) { const { data, error } = await sb.rpc("job_seen", { p_job: id }); if (error) throw error; return data; },
   async createJob(a) { const { data, error } = await sb.rpc("create_job", a); if (error) throw error; return data; },
@@ -1307,6 +1310,7 @@ async function loadSites() {
   $("sq").oninput = () => { shown = 50; draw(); }; draw();
   // Machines are searched too (型式・製造番号), read once; until they arrive the list still searches by name and address.
   if (!eqText.size) api.equipment().then(es => { for (const e of es) eqText.set(e.location_id, `${eqText.get(e.location_id) || ""} ${fold(e.kind)} ${fold(e.model)} ${fold(e.serial)}`); if ($("sq").value.trim()) draw(); }).catch(() => {});
+  const dueN = plDue().length; $("planb").textContent = dueN ? `点検の予定を組む（${dueN}件）` : "点検の予定を組む"; $("planb").disabled = !dueN;
   const heavy = siteList.filter(s => s.repairs_90d >= 3).length;
   $("sfinding").innerHTML = `${siteList.length}か所の現場。${heavy ? `<b>90日で修理3回以上: ${heavy}か所</b>` : ""}`;
   if (siteSel) showSite(siteSel);
@@ -1325,6 +1329,76 @@ async function showSite(id) {
     <ol class="visits">${s.visits.map(v => `<li><span class="when">${v.at ? when(v.at) : "—"}</span><div><b>${esc(v.kind_ja)}　${esc(v.title)}</b>${v.status === "parts" ? ` <span class="pill">部品待ち</span>` : v.status === "assigned" || v.status === "open" ? ` <span class="pill n">予定</span>` : ""}${v.on_time === false ? ` <span class="pill late nop">枠の後</span>` : ""}
       <p>${v.vehicle ? `<span class="van" style="background:${esc(v.ink)}"></span>${esc(v.vehicle)} <span class="nop">${esc(v.driver || "")}</span><span class="pin2">${esc((v.driver || "").split(/[ 　]/)[0])}</span>` : ""}${v.minutes ? `・作業 ${dur(v.minutes)}` : ""}${v.equipment ? `・${esc(v.equipment)}` : ""}${v.note ? `<span class="nop"><br>${esc(v.note)}</span>` : ""}</p></div></li>`).join("") || `<li><p class="mut">訪問履歴はありません。</p></li>`}</ol>`;
 }
+// 点検の予定を組む: sites whose inspection is due within 30 days and not booked. Pick up to 15, see the order, book the day.
+const plDue = () => siteList.filter(s => s.next && !s.next_booked && Date.parse(s.next) < Date.now() + 30 * 864e5).sort((a, b) => a.next < b.next ? -1 : 1);
+const PL_MAX = 15;
+let plSel = new Set(), plPos = null, plReady = null;
+function plDraw() {
+  const nq = fold($("plq").value.trim()), all = plDue(), rows = all.filter(s => plSel.has(s.id) || !nq || [s.name, s.address, s.customer].some(x => fold(x).includes(nq)));
+  rows.sort((a, b) => plSel.has(b.id) - plSel.has(a.id));   // chosen ones on top, so what 近くの現場 added can be seen
+  $("pltable").tBodies[0].innerHTML = rows.slice(0, 200).map(s => { const od = Date.parse(s.next) < Date.now();
+    return `<tr><td><input type="checkbox" id="pl-${esc(s.id)}" value="${esc(s.id)}"${plSel.has(s.id) ? " checked" : ""}></td><td><label for="pl-${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.address || "")}</small></label></td><td>${s.last ? md(localDay(new Date(s.last))) : "—"}</td><td>${od ? `<span class="wa">${md(localDay(new Date(s.next)))} 超過</span>` : md(localDay(new Date(s.next)))}</td></tr>`; }).join("") || `<tr><td colspan="4"><p class="empty">該当する現場はありません。</p></td></tr>`;
+  $("plcount").textContent = `${plSel.size}件を選択（最大${PL_MAX}件）`;
+  $("plnear").disabled = !plSel.size || plSel.size >= PL_MAX;
+}
+function plStep(show) {
+  $("plhelp").hidden = show; $("plpick").hidden = show; $("plshow").hidden = !show; $("plback").hidden = !show; $("plgo").textContent = show ? "この予定で登録" : "順番と時間を見る";
+  if (!show) plReady = null;
+}
+$("planb").addEventListener("click", async () => {
+  plSel = new Set(); $("plform").reset(); $("plerr").textContent = ""; plStep(false);
+  $("plhelp").textContent = "30日以内に点検の期限が来る現場と、期限を過ぎた現場です。予定が入っている現場は含みません。";
+  $("plday").min = addDays(localDay(), 1); $("plday").max = addDays(localDay(), 366); $("plday").value = addDays(localDay(), 1); jdates();
+  $("plvan").innerHTML = `<option value="">あとで決める</option>`; plDraw(); $("pldlg").showModal();
+  const vs = await api.vehicles().catch(() => []);
+  $("plvan").innerHTML += vs.filter(v => !v.retired_on && !v.locked_reason).map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
+});
+$("plq").addEventListener("input", plDraw);
+$("pltable").addEventListener("change", e => {
+  const c = e.target.closest("input[type=checkbox]"); if (!c) return;
+  $("plerr").textContent = "";
+  if (c.checked && plSel.size >= PL_MAX) { c.checked = false; $("plerr").textContent = `1日に組めるのは${PL_MAX}か所までです。`; return; }
+  c.checked ? plSel.add(c.value) : plSel.delete(c.value);
+  $("plcount").textContent = `${plSel.size}件を選択（最大${PL_MAX}件）`; $("plnear").disabled = !plSel.size || plSel.size >= PL_MAX;
+});
+// Fill the day up to six sites, always taking the due site nearest to one already chosen.
+$("plnear").addEventListener("click", async e => {
+  const b = e.currentTarget; b.disabled = true; $("plerr").textContent = "";
+  try { plPos ||= new Map((await api.sitePos()).filter(l => l.position).map(l => [l.id, lonLat(l.position)])); }
+  catch { $("plerr").textContent = "位置を読み込めませんでした。もう一度お試しください。"; b.disabled = false; return; }
+  const far = (a, c) => { const p = plPos.get(a), q = plPos.get(c); return p && q ? Math.hypot((p[0] - q[0]) * Math.cos(p[1] * Math.PI / 180), p[1] - q[1]) * 111 : Infinity; };
+  const want = Math.min(PL_MAX, Math.max(6, plSel.size + 1)); let added = 0;
+  while (plSel.size < want) {
+    let best = null, bd = 15;   // never more than 15 km away
+    for (const s of plDue()) if (!plSel.has(s.id)) for (const c of plSel) { const d = far(s.id, c); if (d < bd) { bd = d; best = s.id; } }
+    if (!best) break; plSel.add(best); added++;
+  }
+  if (!added) $("plerr").textContent = "15 km以内に、期限の近い現場はほかにありません。";
+  plDraw();
+});
+$("plback").addEventListener("click", () => { $("plerr").textContent = ""; plStep(false); });
+$("plform").addEventListener("submit", async e => {
+  e.preventDefault(); const b = $("plgo"); $("plerr").textContent = "";
+  if (!plReady && !plSel.size) { $("plerr").textContent = "現場を選択してください。"; return; }
+  b.disabled = true;
+  try {
+    if (!plReady) {
+      const a = { p_sites: [...plSel], p_day: $("plday").value, p_start: $("plfrom").value, p_vehicle: $("plvan").value || null }, r = await api.planInspections({ ...a, p_save: false });
+      plStep(true); plReady = a;
+      const late = r.visits.filter(v => v.late).length, km = r.visits.reduce((n, v) => n + (+v.km || 0), 0), van = $("plvan").selectedOptions[0];
+      $("plshow").innerHTML = `<p><b>${new Date(r.day + "T12:00:00+09:00").toLocaleDateString("ja-JP", { timeZone: TZ, month: "long", day: "numeric", weekday: "short" })}・${r.visits.length}件</b>　${a.p_vehicle ? esc(van.textContent) : "車両はあとで決める"}${km ? `・直線で約${Math.round(km)} km` : ""}</p>
+        ${r.holiday ? `<p class="wa">この日は会社の休日に登録されています。</p>` : ""}${late ? `<p class="wa">${late}件が18時を過ぎます。現場を減らすか、開始時刻を早めてください。</p>` : ""}
+        <div class="scroll"><table class="pl"><thead><tr><th>到着の枠</th><th>現場</th><th>営業時間</th></tr></thead><tbody>${r.visits.map(v => `<tr><td>${v.late ? `<span class="wa">${hm(v.start)}–${hm(v.end)}</span>` : `${hm(v.start)}–${hm(v.end)}`}</td><td><b>${esc(v.site)}</b><small>${esc(v.address || "")}</small></td><td>${esc(v.open_hours || "—")}</td></tr>`).join("")}</tbody></table></div>
+        <p class="mut cap">営業所から近い順に並べ、昼の時間を空けています。移動時間はおおよその距離で計算しています。登録後に「作業」で1件ずつ変更できます。お客様への連絡は別に必要です。</p>`;
+    } else {
+      const r = await api.planInspections({ ...plReady, p_save: true });
+      $("pldlg").close(); await loadSites();
+      $("sfinding").innerHTML = `<b class="okb">${md(r.day)}に点検を${r.visits.length}件登録しました。</b>　<a href="#jobs" data-planned="${esc(r.day)}">作業で見る</a>`;
+    }
+  } catch (err) { $("plerr").textContent = err.message; }
+  b.disabled = false;
+});
+$("sfinding").addEventListener("click", e => { const a = e.target.closest("[data-planned]"); if (a) { day = a.dataset.planned; jsel = null; } });
 $("stable").addEventListener("click", e => { const r = e.target.closest("tr[data-s]"); if (r) showSite(r.dataset.s); });
 // 機器の履歴: what was done to this one machine, with the notes and parts, under its row.
 $("sdetail").addEventListener("click", async e => {
