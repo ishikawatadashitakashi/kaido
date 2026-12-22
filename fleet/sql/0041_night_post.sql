@@ -3,6 +3,7 @@
 
 -- The 運転後チェック that closes the 運転前チェック at p_pre: any later one the same day (as before), or one after midnight if
 -- there is no new 運転前チェック in between and it is before 5:00 or within 2 hours of the end of that shift's drive.
+-- (The app sends the check just before the drive's end, so a drive still open counts as ending at the check.)
 -- So a check that was forgotten and done the next morning still counts as missing.
 create or replace function shift_post(p_driver uuid, p_pre timestamptz) returns timestamptz
 language sql stable security invoker set search_path = public as $$
@@ -15,7 +16,7 @@ language sql stable security invoker set search_path = public as $$
        and not exists (select 1 from checks q where q.driver_id = p_driver and q.kind = 'pre' and q.checked_at > p_pre and q.checked_at < p.checked_at)
        and (p.checked_at < ((k.d + 1 + time '05:00') at time zone 'Asia/Tokyo')
             or exists (select 1 from drives r where r.driver_id = p_driver and r.started_at >= p_pre and r.started_at < p.checked_at
-                       and r.ended_at >= ((k.d + 1)::timestamp at time zone 'Asia/Tokyo') and p.checked_at <= r.ended_at + interval '2 hours'))))
+                       and coalesce(r.ended_at, p.checked_at) >= ((k.d + 1)::timestamp at time zone 'Asia/Tokyo') and p.checked_at <= coalesce(r.ended_at, p.checked_at) + interval '2 hours'))))
 $$;
 -- When a missing 運転後チェック may be reported: 22:00 as before; for work begun after 22:00, 10 hours later (the app's limit for it).
 create or replace function shift_post_due(p_pre timestamptz) returns timestamptz

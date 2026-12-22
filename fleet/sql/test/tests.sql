@@ -798,12 +798,22 @@ set local session_replication_role = origin; alter table checks disable trigger 
 insert into checks(company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, method, inspection_ok)
 values (:'nc', :'nv', :'nd', 'post', (:'today'::date - 5 + time '00:40') at time zone 'Asia/Tokyo', 0, 'in_person', true);
 alter table n41 add h bool; update n41 set h = (select resolved_at is not null from alerts where ref_id = :'nr');
+-- the same for a check at 6:30 that arrives before the drive's end
+delete from checks where driver_id = :'nd' and checked_at > (:'today'::date - 2)::timestamp at time zone 'Asia/Tokyo' and kind = 'post';
+insert into checks(company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, method, inspection_ok)
+values (:'nc', :'nv', :'nd', 'pre', (:'today'::date - 2 + time '23:00') at time zone 'Asia/Tokyo', 0, 'in_person', true);
+update drives set ended_at = null where driver_id = :'nd' and started_at > (:'today'::date - 2)::timestamp at time zone 'Asia/Tokyo';
+insert into check_reminders(company_id, driver_id, day, kind, step) values (:'nc', :'nd', :'today'::date - 2, 'post', 'manager') returning id as nr2 \gset
+insert into alerts(company_id, kind, vehicle_id, driver_id, ref_id, title, body) values (:'nc', 'missing_check', :'nv', :'nd', :'nr2', 'x', 'x');
+insert into checks(company_id, vehicle_id, driver_id, kind, checked_at, alcohol_mg_per_l, method, inspection_ok)
+values (:'nc', :'nv', :'nd', 'post', (:'today'::date - 1 + time '06:30') at time zone 'Asia/Tokyo', 0, 'in_person', true);
+alter table n41 add i bool; update n41 set i = (select resolved_at is not null from alerts where ref_id = :'nr2');
 select row_to_json(n41)::text as n41 from n41 \gset
 rollback;
 select pg_temp.ok('night: ' || v, (:'n41'::json->>k)::bool, :'n41') from (values
  ('a', 'a check at 0:40 closes the night before'), ('b', 'and does not count for the next day shift'), ('c', 'one forgotten until the morning is still missing'),
  ('d', 'a night drive until 6:00, checked at 6:30, is fine'), ('e', 'the office list shows only the two real gaps'), ('f', 'work begun after 22:00 is not reported at once'),
- ('g', 'alerts only for the two real gaps'), ('h', 'the open alert closes after midnight')) x(k, v);
+ ('g', 'alerts only for the two real gaps'), ('h', 'the open alert closes after midnight'), ('i', 'also at 6:30, before the drive end arrives')) x(k, v);
 
 -- ================= result =================
 \pset tuples_only off
