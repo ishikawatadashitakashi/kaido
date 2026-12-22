@@ -1077,7 +1077,7 @@ function jobKpis() {
     kp("作業", `${done.length}`, `/ ${live.length}件`, `作業中 ${live.filter(j => j.status === "on_site").length}件・部品待ち ${live.filter(j => j.status === "parts").length}件`) +
     kp("未手配", `${open.length}`, "件", open.length ? `${esc(open[0].site)}${open.length > 1 ? ` ほか${open.length - 1}件` : ""}` : jobs.length ? "すべて手配済みです" : "作業はありません", open.length > 0) +
     kp("時間内到着率", arrived.length ? `${Math.round(100 * ontime / arrived.length)}` : "—", arrived.length ? "%" : "", arrived.length - ontime ? `到着 ${arrived.length}件のうち${arrived.length - ontime}件が枠の後` : `到着 ${arrived.length}件・${lateText(tr) || "遅れなし"}`, arrived.length && ontime / arrived.length < 0.9) +
-    kp("緊急時の到着時間", em.length ? `${Math.round(median(em))}` : `<span class="none">${open.some(j => j.kind === "emergency") ? "まだ到着していません" : "本日の緊急対応はありません"}</span>`, em.length ? "分" : "", em.length ? `緊急 ${em.length}件・受付から到着の中央値` : open.some(j => j.kind === "emergency") ? "緊急 1件が手配待ち" : "");
+    kp("緊急時の到着時間", em.length ? `${Math.round(median(em))}` : `<span class="none">${open.some(j => j.kind === "emergency") ? "まだ到着していません" : isToday() ? "本日の緊急対応はありません" : "この日の緊急対応はありません"}</span>`, em.length ? "分" : "", em.length ? `緊急 ${em.length}件・受付から到着の中央値` : open.some(j => j.kind === "emergency") ? "緊急 1件が手配待ち" : "");
   const first = open[0] || risk[0];
   $("jfinding").innerHTML = !live.length ? "この日の作業はありません。「作業を追加」から登録できます。"
     : first ? `<b>${first.status === "open" ? "手配が必要" : SLA[first.sla]}: ${esc(first.site)}</b>　${esc(first.title)}`

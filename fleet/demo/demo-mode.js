@@ -22,15 +22,16 @@
     const due = new Set((s.rpc["site_list|{}"] || []).filter(x => Date.parse(x.next) < BASE + 30 * 864e5).map(x => x.id)), book = new Map((s.rpc["site_list|{}"] || []).map(x => [x.id, x]));
     let pool = [...at.keys()].filter(id => book.has(id) && !due.has(id));
     const board = (s.rpc['day_board|{"p_day":"2026-12-18"}'] || []).filter(v => !v.locked_reason && !v.rest && v.driver), W = [["inspection", "定期点検"], ["inspection", "定期点検"], ["cleaning", "フィルター洗浄"], ["inspection", "定期点検"], ["repair", "異音がする"], ["inspection", "定期点検"], ["install", "製氷機の入れ替え"], ["repair", "冷えが弱い"]];
-    const JA = { inspection: "定期点検", cleaning: "洗浄", repair: "修理", install: "設置" }, SLOT = [9, 10, 11, 13, 14, 15, 16], far = (a, b) => Math.hypot((at.get(a)[0] - at.get(b)[0]) * 0.81, at.get(a)[1] - at.get(b)[1]);
+    const JA = { inspection: "定期点検", cleaning: "洗浄", repair: "修理", install: "設置" }, SLOT = [9, 10, 11, 13, 14, 15, 16], DAY = [[9, 11, 14], [9, 10, 13, 15], [10, 13], [9, 10, 11, 14, 16], [10, 11, 14, 15], [9, 13, 16], [11, 13, 14]], far = (a, b) => Math.hypot((at.get(a)[0] - at.get(b)[0]) * 0.81, at.get(a)[1] - at.get(b)[1]);
     [["2026-12-19", 12, 3], ["2026-12-21", 37, 6], ["2026-12-22", 28, 9], ["2026-12-23", 16, 5], ["2026-12-24", 9, 4]].forEach(([d, n, open], di) => {
-      const list = s.rpc["day_jobs|" + JSON.stringify({ p_day: d })] ||= [], vans = board.slice(0, Math.min(board.length, Math.ceil((n - open) / 3)));
-      let here = null, vi = -1, at0 = 0;
+      const list = s.rpc["day_jobs|" + JSON.stringify({ p_day: d })] ||= [], plan = [];
+      for (let k = 0; plan.length < n - open && k < board.length; k++) DAY[(k * 3 + di) % DAY.length].forEach((h, x, a) => plan.length < n - open && plan.push({ v: board[(k + di * 2) % board.length], h, first: !x, gap: (a[x + 1] || 18) - h }));
+      let here = null, vi = -1;
       for (let i = 0; i < n && pool.length; i++) {
-        const free = i >= n - open, per = Math.ceil((n - open) / vans.length);
-        if (free || i % per === 0) { vi++; at0 = 0; here = pool[(vi * 37 + di * 11) % pool.length]; } else here = pool.reduce((b, x) => far(x, here) < far(b, here) ? x : b);
+        const p = plan[i], free = !p;
+        if (free || p.first) { vi++; here = pool[(vi * 37 + di * 11) % pool.length]; } else here = pool.reduce((b, x) => far(x, here) < far(b, here) ? x : b);
         pool = pool.filter(x => x !== here);
-        const x = book.get(here), v = free ? null : vans[vi], [kind, title] = W[(i * 3 + di) % W.length], h = SLOT[free ? (i * 2 + di) % 7 : at0++], ws = new Date(Date.parse(d + "T00:00:00+09:00") + h * 36e5).toISOString(), we = new Date(Date.parse(ws) + 36e5).toISOString();
+        const x = book.get(here), v = free ? null : p.v, w = W[(i * 3 + di) % W.length], [kind, title] = !free && p.gap < 2 && ["install", "repair"].includes(w[0]) ? W[0] : w, h = free ? SLOT[(i * 2 + di) % 7] : p.h, ws = new Date(Date.parse(d + "T00:00:00+09:00") + h * 36e5).toISOString(), we = new Date(Date.parse(ws) + 36e5).toISOString();
         list.push({ id: `next${di}-${i}`, kind, kind_ja: JA[kind], priority: "scheduled", title, status: v ? "assigned" : "open", window_start: ws, window_end: we, start: ws, due_at: we, created_at: "2026-12-15T01:00:00Z", est_min: 50, vehicle_id: v?.vehicle_id ?? null, vehicle: v?.vehicle ?? null, ink: v?.ink ?? null, driver: v?.driver ?? null, location_id: here, site: x.name, address: x.address, customer: x.customer, lon: at.get(here)[0], lat: at.get(here)[1], sla: "ok" });
         if (kind === "inspection") { x.next = ws; x.next_booked = true; }
       }
