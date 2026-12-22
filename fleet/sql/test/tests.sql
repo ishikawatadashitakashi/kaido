@@ -277,6 +277,7 @@ select pg_temp.ok('export: late arrival reopens', not (last_export()->>'last_wee
 select log_export(:'lmon'::date, :'lmon'::date + 6, 4);
 select pg_temp.ok('export: resave closes', (last_export()->>'last_week_done')::boolean);
 reset role;
+select pg_sleep(0.01);   -- the copy and the correction must not share a timestamp
 insert into check_corrections (company_id, check_id, field, old_value, new_value, reason, corrected_by, corrected_name)
 values (:'coa', :'chka', 'instruction', null, '注意', 'テスト', :A, '佐藤一郎');
 select pg_temp.as_user(:A); set role authenticated;
@@ -513,6 +514,34 @@ select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.c
 set role anon;
 select pg_temp.ok('eta: ... and brings it back to life', (job_eta(:'tokl')->>'ok')::boolean);
 reset role;
+
+-- ================= 0033 =================
+select pg_temp.as_user(:B); set role authenticated;
+select (build_daily_report(:'vana', '2026-11-02')).id as rep33 \gset
+select pg_temp.ok('report: driver cannot approve their own', pg_temp.fails(format('update daily_reports set approved_at = now() where id = %L', :'rep33')));
+select pg_temp.ok('report: driver cannot change the distance', pg_temp.fails(format('update daily_reports set distance_m = 1 where id = %L', :'rep33')));
+select pg_temp.ok('report: driver cannot insert an approved one', pg_temp.fails(format('insert into daily_reports (company_id, vehicle_id, driver_id, day, approved_at) values (%L, %L, %L, ''2026-11-03'', now())', :'coa', :'vana', :B)));
+select pg_temp.ok('report: driver submits', pg_temp.run(format('update daily_reports set submitted_at = now(), odometer_end_km = 5, note = ''n'' where id = %L', :'rep33')) = 'ok');
+select pg_temp.ok('report: it is submitted', (select submitted_at is not null and note = 'n' from daily_reports where id = :'rep33'));
+select pg_temp.run(format('update daily_reports set note = ''changed'' where id = %L', :'rep33'));
+select pg_temp.ok('report: no change after submitting', (select note = 'n' from daily_reports where id = :'rep33'));
+select pg_temp.as_user(:A);
+select approve_report(:'rep33');
+select pg_temp.ok('report: manager approves', (select approved_at is not null from daily_reports where id = :'rep33'));
+select import_sites('[{"row":2,"name":"業種なし店","lat":35.61,"lng":139.71}]') is not null;
+select pg_temp.ok('import: a site without 業種 is listed', site_list()::text like '%業種なし店%');
+select pg_temp.ok('demo tools: not callable by a manager', not exists (select 1 from pg_proc where proname like 'fleet_demo_\_%' and has_function_privilege('authenticated', oid, 'execute')));
+insert into vehicles (company_id, name, shaken_due) values (:'coa', '99号車', current_date + 7) returning id as van33 \gset
+select pg_temp.ok('van: on the board', exists (select 1 from day_board(current_date) where vehicle_id = :'van33'));
+update vehicles set retired_on = current_date where id = :'van33';
+select pg_temp.ok('van retired: off the board', not exists (select 1 from day_board(current_date) where vehicle_id = :'van33'));
+select pg_temp.ok('van retired: still there for past days', exists (select 1 from day_board(current_date - 1) where vehicle_id = :'van33'));
+select pg_temp.ok('van retired: manager still sees it', exists (select 1 from vehicles where id = :'van33'));
+select pg_temp.as_user(:B);
+select pg_temp.ok('van retired: driver does not', not exists (select 1 from vehicles where id = :'van33'));
+reset role;
+select raise_due_date_alerts() is not null;
+select pg_temp.ok('van retired: no due alert', not exists (select 1 from alerts where vehicle_id = :'van33'));
 
 -- ================= result =================
 \pset tuples_only off
