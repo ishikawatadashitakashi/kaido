@@ -7,7 +7,7 @@ do $$ begin create type kf_van as (vehicle_id uuid, driver_id uuid, name text, i
 drop function if exists assign_day(date, boolean);
 create or replace function assign_day(p_day date, p_save boolean default false, p_expect jsonb default null) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
-declare co uuid := my_company(); today date := (now() at time zone 'Asia/Tokyo')::date; j record; b jsonb; got jsonb := '[]'; none jsonb := '[]'; r jsonb; c record; vans kf_van[];
+declare co uuid := my_company(); today date := (now() at time zone 'Asia/Tokyo')::date; j record; b jsonb; got jsonb := '[]'; none jsonb := '[]'; r jsonb; c record; vans kf_van[]; hungry jsonb;
 begin
   if not is_manager() then raise exception '管理者のみ操作できます'; end if;
   if p_day is null or p_day <= today then raise exception '明日以降の日付を選択してください'; end if;
@@ -49,10 +49,12 @@ begin
        (select jsonb_agg(jsonb_build_array(x->>'id', x->>'vehicle_id', (x->>'start')::timestamptz) order by x->>'id') from jsonb_array_elements(got) x) is distinct from
        (select jsonb_agg(jsonb_build_array(x->>'id', x->>'vehicle_id', (x->>'start')::timestamptz) order by x->>'id') from jsonb_array_elements(p_expect) x) then
       raise exception using errcode = 'KF002', message = '確認している間に予定が変わりました。新しい案を確認してください'; end if;
+    select coalesce(jsonb_agg(w.name order by van_no(w.name), w.name), '[]') into hungry from unnest(vans) w
+     where exists (select 1 from jsonb_array_elements(got) g where g->>'vehicle_id' = w.vehicle_id::text) and van_no_lunch(w.vehicle_id, w.driver_id, p_day);
     if not p_save then raise exception using errcode = 'KF001', message = 'preview'; end if;
   exception when sqlstate 'KF001' then null;   -- undoes the assignments; the lists above stay
   end;
-  return jsonb_build_object('day', p_day, 'assigned', got, 'left', none,
+  return jsonb_build_object('day', p_day, 'assigned', got, 'left', none, 'no_lunch', coalesce(hungry, '[]'),
     'holiday', exists (select 1 from company_holidays h where h.company_id = co and h.day = p_day));
 end $$;
 revoke all on function assign_day(date, boolean, jsonb) from public, anon;

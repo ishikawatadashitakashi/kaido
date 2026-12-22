@@ -2,7 +2,7 @@
 -- 近い車両 works from where the vans are now, so it only made sense today; a visit next week could not be assigned at all.
 
 -- How many of a van's visits that day would be reached too late: one after another with the drive between them,
--- each inside its promised window (15 minutes' grace). Tried by deadline and by start; the better order counts.
+-- each reached inside its promised window (the window is a promise to arrive, as everywhere else). Tried by deadline and by start; the better order counts.
 -- p_with adds the visit p_job to the van's own; without it, it is left out.
 create or replace function van_late(p_vehicle uuid, p_driver uuid, p_day date, p_job uuid, p_with boolean) returns int
 language plpgsql stable security definer set search_path = public, extensions as $$
@@ -11,7 +11,7 @@ begin
   for o in 1..2 loop
     cur := null; here := null; n := 0;
     for x in select q.* from (
-        select j.window_start as s, greatest(j.window_start, coalesce(j.window_end, j.window_start + interval '1 hour') - make_interval(mins => job_minutes(j.kind))) as last,
+        select j.window_start as s, coalesce(j.window_end, j.window_start + interval '1 hour') as last,
                make_interval(mins => job_minutes(j.kind)) as m, l.position as p, j.id
           from jobs j join locations l on l.id = j.location_id join vehicles v on v.id = p_vehicle and v.company_id = j.company_id
          where case when j.id = p_job then p_with else (j.vehicle_id = p_vehicle or j.driver_id = p_driver) and j.status in ('assigned', 'on_site') end
@@ -20,7 +20,7 @@ begin
            and coalesce(j.window_start, j.arrived_at, j.created_at) < (p_day + 1)::timestamp at time zone 'Asia/Tokyo') q
        order by case when o = 1 then q.last else q.s end, q.last, q.id loop
       a := greatest(x.s, cur + make_interval(mins => go_min(here, x.p)));
-      if a > x.last + interval '15 minutes' then n := n + 1; continue; end if;
+      if a > x.last then n := n + 1; continue; end if;
       cur := a + x.m; here := x.p;
     end loop;
     best := least(best, n); exit when best = 0;
@@ -28,6 +28,25 @@ begin
   return best;
 end $$;
 revoke all on function van_late(uuid, uuid, date, uuid, boolean) from public, anon, authenticated;
+
+-- Is there no 40-minute break between 11:00 and 14:30? Only a note for the office: nothing is refused for it.
+create or replace function van_no_lunch(p_vehicle uuid, p_driver uuid, p_day date) returns boolean
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare x record; here geography; a timestamptz; f timestamptz := (p_day + time '11:00') at time zone 'Asia/Tokyo'; t timestamptz := (p_day + time '14:30') at time zone 'Asia/Tokyo'; cur timestamptz := f;
+begin
+  for x in select j.window_start as s, make_interval(mins => job_minutes(j.kind)) as m, l.position as p
+             from jobs j join locations l on l.id = j.location_id join vehicles v on v.id = p_vehicle and v.company_id = j.company_id
+            where (j.vehicle_id = p_vehicle or j.driver_id = p_driver) and j.status in ('assigned', 'on_site') and j.window_start is not null
+              and coalesce(j.window_start, j.arrived_at, j.created_at) >= p_day::timestamp at time zone 'Asia/Tokyo'
+              and coalesce(j.window_start, j.arrived_at, j.created_at) < (p_day + 1)::timestamp at time zone 'Asia/Tokyo'
+            order by j.window_end nulls last, j.window_start loop
+    a := cur + case when here is null then interval '0' else make_interval(mins => go_min(here, x.p)) end;   -- could be there
+    if least(x.s, t) - greatest(a, f) >= interval '40 minutes' then return false; end if;
+    cur := greatest(cur, greatest(x.s, a) + x.m); here := x.p;
+  end loop;
+  return t - greatest(cur, f) < interval '40 minutes';
+end $$;
+revoke all on function van_no_lunch(uuid, uuid, date) from public, anon, authenticated;
 
 -- Every van for one visit on its own day: how full that day is, whether the times clash, and how near its other visits are.
 create or replace function vans_for_job(p_job uuid) returns jsonb

@@ -69,8 +69,8 @@ const api0 = {
   async approveMany(ids) { const { data, error } = await sb.rpc("approve_reports", { p_ids: ids }); if (error) throw error; return data; },
   async siteRow(id) { const { data, error } = await sb.from("locations").select("id, name, external_id, kind, customer, address, phone, open_hours, access_note, inspect_months").eq("id", id).single(); if (error) throw error; return data; },
   async saveSite(id, v) { const { data, error } = await sb.from("locations").update(v).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("保存できませんでした。"); },
-  // One customer typed in by hand goes through the same door as the CSV, so the same rules apply.
-  async addSite(r) { const { data, error } = await sb.rpc("import_sites", { p_rows: [r] }); if (error) throw error; if (!data?.new) throw new Error(data?.skipped?.[0]?.reason || "登録できませんでした。"); },
+  // Only ever adds: the CSV import would overwrite a customer that a colleague has just added.
+  async addSite(r) { const { data, error } = await sb.rpc("add_site", { p: r }); if (error) throw error; return data; },
   async saveEquipment(id, v) {
     if (id) { const { data, error } = await sb.from("equipment").update(v).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("保存できませんでした。"); return; }
     const { data: me } = await sb.from("members").select("company_id").eq("user_id", (await sb.auth.getUser()).data.user.id).single();
@@ -1298,6 +1298,7 @@ async function adDraw() {
     ${by.size ? `<div class="scroll"><table class="pl"><thead><tr><th>担当者</th><th>訪問</th></tr></thead><tbody>${[...by].map(([van, l]) => `<tr><td><b>${esc(l[0].driver || "—")}</b><small><span class="van" style="background:${esc(l[0].ink)}"></span>${esc(van)}</small></td><td>${l.map(v => `<div>${v.start ? hm(v.start) + (v.end ? `–${hm(v.end)}` : "") : "時刻なし"}　${esc(v.site)}<span class="mut">・${esc(v.title || "")}</span></div>`).join("")}</td></tr>`).join("")}</tbody></table></div>` : ""}
     ${full.length ? `<p class="wa">どの車両も時間が足りないため、${full.length}件は手配できません：${names(full)}</p>` : ""}
     ${nobody.length ? `<p class="wa">この日に動ける担当者がいないため、${nobody.length}件は手配できません：${names(nobody)}</p>` : ""}
+    ${r.no_lunch?.length ? `<p class="wa">昼の休憩を取りにくい予定です：${r.no_lunch.map(esc).join("、")}</p>` : ""}
     <p class="mut cap">休みの車両と、まだ誰も乗っていない車両は含みません。手配したあとも、「作業」で1件ずつ変更できます。</p>`;
 }
 $("adb").addEventListener("click", async e => {
@@ -1539,9 +1540,9 @@ $("seform").addEventListener("submit", async e => {
       if (g) { at = g.at; v.position = `SRID=4326;POINT(${g.at[0]} ${g.at[1]})`; if (g.rough) note = "番地まで見つからなかったため、地図上の位置は町名までです。"; }
     }
     if (!id) {
-      await api.addSite({ row: 1, name: v.name, code: v.external_id, kind: v.kind, customer: v.customer, address: addr, phone: v.phone, hours: v.open_hours, note: v.access_note, months: String(v.inspect_months), lat: at?.[1], lng: at?.[0] });
-      const had = new Set(siteList.map(s => s.id)); $("sedlg").close(); $("sq").value = ""; await loadSites();
-      const s = siteList.find(x => !had.has(x.id) && x.name === v.name); if (s) siteThen?.(s);
+      const nid = await api.addSite({ name: v.name, code: v.external_id, kind: v.kind, customer: v.customer, address: addr, phone: v.phone, hours: v.open_hours, note: v.access_note, months: String(v.inspect_months), lat: at?.[1], lng: at?.[0] });
+      $("sedlg").close(); $("sq").value = ""; await loadSites();
+      const s = siteList.find(x => x.id === nid); if (s) siteThen?.(s);
       if (note) $("sfinding").append("　" + note); return;
     }
     await api.saveSite(id, v); $("sedlg").close(); await loadSites();

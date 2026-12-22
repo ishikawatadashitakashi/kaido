@@ -722,8 +722,9 @@ select pg_temp.ok('day plan: every visit is placed or listed as left', jsonb_arr
 select pg_temp.ok('day plan: looking changes nothing', (select bool_and(status = 'open' and vehicle_id is null) from jobs where title like '一括%'));
 select assign_day(:'today'::date + 6, true) as s39 \gset
 select pg_temp.ok('day plan: saving does what was shown', (:'s39'::jsonb->'assigned') = (:'p39'::jsonb->'assigned') and (select count(*) from jobs where title like '一括%' and status = 'assigned') = jsonb_array_length(:'p39'::jsonb->'assigned'));
-select pg_temp.ok('day plan: no van is in two places', not exists (select 1 from jobs a join jobs b on a.vehicle_id = b.vehicle_id and a.id < b.id and a.title like '一括%' and b.title like '一括%'
-  where tstzrange(a.window_start, a.window_end) && tstzrange(b.window_start, b.window_end)));
+reset role;
+select pg_temp.ok('day plan: every van reaches all its visits in time', (select bool_and(van_late(v.id, van_driver(v.id), :'today'::date + 6, null, false) = 0) from vehicles v where v.company_id = (select company_id from members where user_id = :A)));
+select pg_temp.as_user(:A); set role authenticated;
 select pg_temp.ok('day plan: nothing is saved if it changed since the preview', pg_temp.fails(format('select assign_day(%L, true, %L)', :'today'::date + 6, '[{"id":"x","vehicle_id":"y","start":null}]')));
 -- 午前中 for everyone: one van does several, one after another
 select create_job((:'p37'::uuid[])[g], 'inspection', '午前中' || g, 'scheduled', (:'today'::date + 12 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 12 + time '12:00') at time zone 'Asia/Tokyo') from generate_series(2, 3) g;
@@ -741,6 +742,28 @@ select pg_temp.ok('day plan: a driver cannot', pg_temp.fails(format('select assi
 select pg_temp.as_user(:C);
 select pg_temp.ok('day plan: another company sees none of it', (select jsonb_array_length(x->'assigned') + jsonb_array_length(x->'left') = 0 from assign_day(:'today'::date + 6) x));
 reset role;
+
+-- 0037/0038 again (reviewer): a long job in a short window, back-to-back repairs, lunch; 0040 adds and never overwrites
+select pg_temp.as_user(:A); set role authenticated;
+select create_job((:'p37'::uuid[])[2], 'install', '長い設置', 'scheduled', (:'today'::date + 15 + time '09:00') at time zone 'Asia/Tokyo', (:'today'::date + 15 + time '10:00') at time zone 'Asia/Tokyo') as i40 \gset
+select assign_job(:'i40', :'vana') is not null;
+reset role; update jobs set status = 'cancelled' where location_id = (:'p37'::uuid[])[3] and kind = 'inspection'; set role authenticated;
+select pg_temp.ok('plan: a long job in a short window keeps its real time', (select (v->>'start')::timestamptz >= (:'today'::date + 15 + time '11:20') at time zone 'Asia/Tokyo'
+  from jsonb_array_elements(plan_inspections((:'p37'::uuid[])[3:3], :'today'::date + 15, '09:30', :'vana')->'visits') v));
+select create_job((:'p37'::uuid[])[2], 'repair', '続き' || g, 'scheduled', (:'today'::date + 16 + make_interval(hours => 10 + g)) at time zone 'Asia/Tokyo', (:'today'::date + 16 + make_interval(hours => 11 + g)) at time zone 'Asia/Tokyo') from generate_series(1, 2) g;
+reset role; update vehicles set rest_days = array[extract(dow from :'today'::date + 16)::smallint] where company_id = (select company_id from members where user_id = :A) and id <> :'vana'; update vehicles set rest_days = '{}' where id = :'vana'; set role authenticated;
+select assign_day(:'today'::date + 16) as b40 \gset
+select pg_temp.ok('day plan: back-to-back repairs at one place fit', jsonb_array_length(:'b40'::jsonb->'assigned') = 2, :'b40');
+select pg_temp.ok('day plan: says when lunch is squeezed out', jsonb_array_length(:'b40'::jsonb->'no_lunch') = 0, :'b40');
+select create_job((:'p37'::uuid[])[2], 'repair', '続き3', 'scheduled', (:'today'::date + 16 + time '13:00') at time zone 'Asia/Tokyo', (:'today'::date + 16 + time '14:00') at time zone 'Asia/Tokyo');
+select pg_temp.ok('day plan: three in a row over noon is noted', (select jsonb_array_length(x->'no_lunch') = 1 from assign_day(:'today'::date + 16) x), (assign_day(:'today'::date + 16))::text);
+select add_site('{"name":"手入力の店","code":"H-1","address":"品川区1-1","lat":35.61,"lng":139.73}') as h40 \gset
+select pg_temp.ok('add customer: saved with its position', (select name = '手入力の店' and external_id = 'H-1' and kind = 'その他' and inspect_months = 3 from locations where id = :'h40'));
+select pg_temp.ok('add customer: a used code is refused and nothing changes', pg_temp.fails($$select add_site('{"name":"別の店","code":"H-1","address":"港区2-2","lat":35.7,"lng":139.8}')$$) and (select name = '手入力の店' from locations where id = :'h40'));
+select pg_temp.ok('add customer: same name and address refused', pg_temp.fails($$select add_site('{"name":"手入力の店","address":"品川区1-1","lat":35.7,"lng":139.8}')$$));
+select pg_temp.as_user(:B);
+select pg_temp.ok('add customer: a driver cannot', pg_temp.fails($$select add_site('{"name":"x店","lat":35.7,"lng":139.8}')$$));
+reset role; update vehicles set rest_days = '{0}' where company_id = (select company_id from members where user_id = :A);
 
 -- ================= result =================
 \pset tuples_only off

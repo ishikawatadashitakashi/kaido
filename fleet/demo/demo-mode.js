@@ -133,11 +133,11 @@
       (s.seen ||= {})[j.id] = { sent_at: new Date().toISOString(), seen_at: null };
       return { data: { day: now, clash }, error: null };
     }
-    if (name === "import_sites" && args.p_rows.length === 1) {
-      const r = args.p_rows[0], id = "new" + Date.now(); s.pos.set(id, [139.7300, 35.6197]);
+    if (name === "add_site") {
+      const r = args.p, id = "new" + Date.now(); s.pos.set(id, [139.7300, 35.6197]);
       (s.rpc["site_list|{}"] ||= []).push({ id, name: r.name, code: r.code, kind: r.kind, customer: r.customer, address: r.address, equipment: 0, visits: 0, last: null, next: new Date(BASE + 91 * 864e5).toISOString(), next_booked: false, repairs_90d: 0 });
       s.rpc[key("site_detail", { p_location: id })] = { id, name: r.name, kind: r.kind, customer: r.customer, address: r.address, phone: r.phone, open_hours: r.hours, access_note: r.note, equipment: [], visits: [] };
-      return { data: { new: 1, updated: 0, equipment: 0, skipped: [] }, error: null };
+      return { data: id, error: null };
     }
     if (name === "create_job") {
       const x = (s.rpc["site_list|{}"] || []).find(q => q.id === args.p_location), now = new Date(), H = 36e5, id = "job" + Date.now(), pos = s.pos.get(x?.id); if (!x) return { data: null, error: NO };

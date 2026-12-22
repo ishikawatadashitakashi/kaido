@@ -36,6 +36,7 @@ begin
         exit when nxt is null or nxt >= x.e; a := nxt;
       end loop;
       x.e := a + x.m;
+    else x.e := greatest(x.e, x.s + x.m - interval '10 minutes');   -- an install promised for 9:00-10:00 still takes its two hours
     end if;
     fs := fs || a; ts := ts || x.e; ps := ps || x.p;
   end loop;
