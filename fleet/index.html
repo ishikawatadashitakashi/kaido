@@ -7,7 +7,7 @@
 <title>Kaidō Fleet</title>
 <meta name="claude:search" content="Kaidō Fleet manager dashboard for company vans: a paper-and-ink fleet map with each van's route in its own colour, today's alcohol and inspection check board, alerts to confirm, a replay slider for a van's day, vehicle due dates and a one-year records export. Labels in Japanese with English. Runs on sample data until connected to the server.">
 <link href="vendor/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=46" rel="stylesheet">
+<link href="style.css?v=53" rel="stylesheet">
 <script>/* 事務所の端末: a tablet locked to the check page stays there until a manager's PIN unlocks it. */
 if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.search).has("demo")) location.replace("check.html");</script>
 </head>
@@ -75,10 +75,11 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <div><h1 id="jtitle">作業と手配</h1><p id="jfinding" class="sub"></p></div>
    <div class="dayrow"><button class="btn ghost icon" id="jprev" aria-label="前の日">‹</button><span class="daylbl" id="jdaytext"></span><button class="btn ghost icon" id="jnext" aria-label="次の日">›</button><button class="btn" id="jnew">作業を追加</button></div>
   </div>
+  <div class="wk" id="jweek" role="group" aria-label="日を選ぶ" hidden></div>
   <div class="kp" id="jkpis"></div>
   <div class="jobs">
    <div class="card">
-    <div class="ch"><h2>担当者ごとの予定</h2><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れそう</span></div>
+    <div class="ch"><h2>担当者ごとの予定</h2><button class="btn ghost sm" type="button" id="adb" hidden></button><span class="jlegend"><i class="lg done"></i>完了<i class="lg on"></i>作業中<i class="lg plan"></i>予定<i class="lg late"></i>遅れそう</span></div>
     <div class="scroll" id="gantt"></div>
     <div class="jlist" id="jlist"></div>
    </div>
@@ -91,10 +92,10 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 
  <section id="v-sites" class="view" hidden>
   <div class="title"><div><h1>顧客と機器</h1><p id="sfinding" class="sub"></p></div>
-   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
+   <div class="row"><label class="search"><input id="sq" type="search" placeholder="店名・住所・機器で探す" aria-label="顧客を探す"></label><button class="btn" type="button" id="planb" disabled>点検の予定を組む</button><button class="btn ghost" type="button" id="snew">顧客を追加</button><button class="btn ghost" type="button" data-im="sites">CSVから取り込む</button></div></div>
   <div class="sites">
    <div class="card"><div class="ch"><h2>現場</h2><span class="mut" id="scount"></span></div>
-    <div class="scroll"><table id="stable"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
+    <div class="scroll"><table id="stable" class="stack"><thead><tr><th>現場</th><th>種類</th><th class="num">訪問</th><th>前回</th><th>次回点検</th><th class="num">90日間の修理</th></tr></thead><tbody></tbody></table></div><button class="btn ghost more" id="smore" hidden></button></div>
    <div class="card" id="sdetail"><p class="empty">現場を選択すると、設置機器と訪問履歴が表示されます。</p></div>
   </div>
  </section>
@@ -133,17 +134,19 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  </section>
 
  <section id="v-vehicles" class="view" hidden>
-  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" data-open="vdlg">車両を追加</button></div></div>
+  <div class="title"><div><h1>車両</h1><details class="tip"><summary aria-label="説明"></summary><p>車検・定期点検・保険の期限は30日前からお知らせします。</p></details></div><div class="row"><button class="btn ghost" type="button" data-im="vehicles">CSVから取り込む</button><button class="btn" type="button" id="vadd">車両を追加</button></div></div>
   <dialog id="vdlg"><form id="vform">
-   <h2>車両を追加</h2>
+   <h2 id="vdlgt">車両を追加</h2>
    <label>車両名<input id="vname" placeholder="12号車" required></label>
    <label>ナンバー<input id="vplate" placeholder="品川 480 あ 12-34"></label>
    <label>車検<input id="vshaken" type="date"></label>
    <label>定期点検<input id="vperiodic" type="date"></label>
-   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">追加</button></div>
+   <label>保険<input id="vins" type="date"></label>
+   <p id="verr" class="err" role="alert"></p>
+   <div class="row end"><button class="btn ghost" type="button" id="vretire" hidden>使用終了にする</button><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="vsave">追加</button></div>
   </form>
  </dialog>
-  <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="vtable" class="stack"><thead><tr><th>車両</th><th>ナンバー</th><th>車検</th><th>定期点検</th><th>保険</th><th>状態</th><th></th></tr></thead><tbody></tbody></table></div>
  </section>
 
  <section id="v-settings" class="view" hidden>
@@ -199,6 +202,14 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <button class="btn">追加</button>
   </form>
   <details class="more" id="hbox"><summary id="hsum">休日</summary><div class="list" id="hlist"></div></details>
+   <div class="title sec"><div><h2>データの書き出し</h2><details class="tip"><summary aria-label="説明"></summary><p>車両・顧客・作業・指導記録をCSVで保存できます。車両と顧客のCSVは「CSVから取り込む」でそのまま読み込めるので、新しい現場・車両の追加や、住所・期限の更新に使えます（現場の住所を直すときは、顧客コードが必要です）。機器の修正と項目の削除はできません。酒気帯び確認記録簿のCSVは「記録簿」にあります。</p></details></div></div>
+  <div class="card list" id="exportcard">
+   <div><div><b>車両</b><p>車両名、ナンバー、車検・点検・保険の期限</p></div><button class="btn ghost" type="button" data-exp="vehicles">CSVを保存</button></div>
+   <div><div><b>顧客と機器</b><p>現場、住所、連絡先、機器の型式・製造番号・設置日</p></div><button class="btn ghost" type="button" data-exp="sites">CSVを保存</button></div>
+   <div><div><b>作業</b><p>訪問、担当者、到着・完了、報告、部品</p></div><span class="row"><label class="inl"><span class="vh">作業の月</span><select id="expmonth"></select></label><button class="btn ghost" type="button" data-exp="jobs">CSVを保存</button></span></div>
+   <div><div><b>安全運転の指導記録</b><p>実施日、内容、参加者</p></div><button class="btn ghost" type="button" data-exp="trainings">CSVを保存</button></div>
+  </div>
+  <p class="mut cap2" id="expmsg" role="status"></p>
  </section>
 
  <section id="v-insights" class="view" hidden>
@@ -223,6 +234,7 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
     <div id="kmchart"></div>
    </div>
   </div>
+  </div>
   <div class="ins" id="routesugg">
    <div class="card">
     <div class="ch"><h2>ルートの提案</h2><span class="mut">同じ訪問先を、道路上で一番短い順番に並べ替えた場合</span></div>
@@ -230,13 +242,17 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    </div>
    <div class="card mapwrap small"><div id="pmap" role="region" aria-label="ルートの比較"></div><div class="legend" id="plegend"></div></div>
   </div>
-  </div>
   <div class="ins" id="spotsbox">
    <div class="card">
     <div class="ch"><h2>長時間停車した場所</h2><span class="mut">過去30日間の合計</span></div>
     <div class="list" id="spots"></div>
    </div>
    <div class="card mapwrap small"><div id="smap" role="region" aria-label="停車場所"></div></div>
+  </div>
+  <div class="card" id="hourscard">
+   <div class="ch"><h2>勤務時間の目安</h2><span class="row"><label class="inl"><span class="vh">月</span><select id="hmonth"></select></label><button class="btn ghost sm" type="button" id="hcsv">CSV</button></span></div>
+   <p class="mut cap" id="hnote"></p>
+   <div class="scroll"><table id="htable" class="stack"><thead><tr><th>氏名</th><th class="num">勤務日</th><th class="num">拘束時間</th><th class="num">休憩（目安）</th><th class="num">労働時間</th><th class="num">8時間超の合計</th><th class="num">1月からの累計</th><th>注意</th></tr></thead><tbody></tbody></table></div>
   </div>
   <div class="card"><div class="ch"><h2>車両別</h2><span class="mut">過去30日</span></div><div class="scroll"><table id="itable" class="stack"><thead><tr><th>車両</th><th class="num">稼働日</th><th class="num">走行</th><th class="num">運転時間</th><th class="num">訪問</th><th class="num">平均停車</th><th>1訪問あたりの距離</th><th class="num">速度超過</th></tr></thead><tbody></tbody></table></div></div>
  </section>
@@ -249,9 +265,22 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
    <span id="copied" class="mut"></span>
   </div>
   <p id="lastexp" class="mut lastexp"></p>
+  <p class="mut lastexp swipe">表は横に動かせます。</p>
   <div class="scroll"><table id="rtable"><thead><tr><th>日時</th><th>種別</th><th>運転者</th><th>車両</th><th>方法</th><th>検知器</th><th class="num">結果 mg/L</th><th>確認者</th><th>指示事項</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>事故・ヒヤリハット</h2><details class="tip"><summary aria-label="説明"></summary><p>ドライバーがアプリから報告した内容です。確認して対応を記録してください。</p></details></div></div>
   <div class="list" id="ilist"></div>
+  <div class="title sec"><div><h2>安全運転の指導記録</h2><details class="tip"><summary aria-label="説明"></summary><p>運転者への安全運転の指導は、安全運転管理者の業務のひとつです。朝礼や講習、速度超過のあとの個別指導を、日付・内容・参加者で残します。「今日」の速度超過を確認するときにも、そのまま記録できます。</p></details></div><button class="btn ghost" type="button" id="tradd">指導を記録</button></div>
+  <p id="trgap" class="mut lastexp"></p>
+  <div class="scroll"><table id="trtable" class="stack"><thead><tr><th>実施日</th><th>内容</th><th>参加者</th><th>記録者</th></tr></thead><tbody></tbody></table></div>
+  <dialog id="trdlg"><form id="trform">
+   <h2>安全運転の指導を記録</h2>
+   <label>実施日<input id="trday" type="date" required></label>
+   <label>内容<input id="trtopic" required maxlength="100" placeholder="例：冬道の運転と車間距離"></label>
+   <label>メモ<textarea id="trnote" rows="2" maxlength="500" placeholder="使った資料、出た質問など"></textarea></label>
+   <fieldset class="who"><legend>参加者 <button class="link" type="button" id="trall">全員を選ぶ</button></legend><div id="trwho"></div></fieldset>
+   <p class="err" id="trerr"></p>
+   <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">記録する</button></div>
+  </form></dialog>
  </section>
 
  <section id="v-team" class="view" hidden>
@@ -259,13 +288,14 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <dialog id="idlg"><form id="iform">
    <h2>メンバーを招待</h2>
    <p class="mut">本人だけが使える招待コードを作ります。1回のみ有効、有効期限は7日です。</p>
-   <label>氏名<input id="iname" placeholder="山田 太郎" required minlength="2"></label>
-   <p class="code" id="icode" hidden></p>
+   <label>氏名（1行に1人、50人まで）<textarea id="iname" rows="4" placeholder="山田 太郎&#10;佐藤 花子" required></textarea></label>
+   <div id="icodes" hidden></div>
+   <p id="ierr" class="err" role="alert"></p>
    <div class="row end"><button class="btn ghost" type="button" data-close>閉じる</button><button class="btn">招待コードを作る</button></div>
   </form>
  </dialog>
-  <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合は再発行してください。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
-  <div class="scroll"><table id="ttable"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
+  <details class="more"><summary>事業所の共通コード</summary><div class="invite card"><div><small>このコードを知っている人は誰でも参加できます。社外に漏れた場合はサポートにご連絡ください（新しいコードに変更します）。</small><p class="code" id="invite">--------</p></div><button class="btn ghost" id="copyinv">コピー</button></div></details>
+  <div class="scroll"><table id="ttable" class="stack"><thead><tr><th>氏名</th><th>役割</th><th>状態</th><th>位置情報の同意</th><th>運転免許</th><th></th></tr></thead><tbody></tbody></table></div>
   <div class="title sec"><div><h2>安全運転管理者</h2><details class="tip"><summary aria-label="説明"></summary><p>選任から15日以内に、警察署を経由して公安委員会へ届け出が必要です。ここに登録した人が確認すると、記録簿に役職が記載されます。それ以外の管理者は「補助者」として記録されます。</p></details></div><button class="btn ghost" type="button" data-open="mdlg">選任を登録</button></div>
   <dialog id="mdlg"><form id="mform">
    <h2>安全運転管理者を登録</h2>
@@ -304,15 +334,45 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
  <form method="dialog" id="jform">
   <h3>作業を追加</h3>
   <label>現場<input id="jsite" list="jsites" required placeholder="店名で探す" autocomplete="off"><datalist id="jsites"></datalist></label>
+  <button class="link" type="button" id="jnewsite">一覧にない顧客を登録する</button>
   <div class="two"><label>種類<select id="jkind"><option value="emergency">緊急修理</option><option value="repair">修理</option><option value="inspection">定期点検</option><option value="delivery">部品納品</option><option value="install">設置</option><option value="cleaning">洗浄</option></select></label>
   <label>機器<select id="jeq"><option value="">—</option></select></label></div>
   <label>内容<input id="jdesc" required placeholder="例: 氷が出ない"></label>
   <div class="two"><label>期限<select id="jprio"><option value="emergency">4時間以内（緊急）</option><option value="same_day">今日中</option><option value="next_day">翌営業日</option><option value="scheduled">日時を指定</option></select></label>
   <label id="jwinl" hidden>訪問日時<input id="jwin" type="datetime-local"></label></div>
   <p class="err" id="jerr"></p>
-  <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn">追加して手配へ</button></div>
+  <div class="row"><button type="button" class="btn ghost" id="jcancel">キャンセル</button><button class="btn" id="jgo">追加して手配へ</button></div>
  </form>
 </dialog>
+<dialog id="pldlg" class="wide" aria-labelledby="pltitle"><form id="plform">
+ <h2 id="pltitle">点検の予定を組む</h2>
+ <p class="mut" id="plhelp"></p>
+ <div id="plpick">
+  <div class="plbar"><input id="plq" type="search" placeholder="店名・住所で絞り込む" aria-label="現場を絞り込む"><button class="btn ghost sm" type="button" id="plnear" disabled>近くの現場も選ぶ</button><span class="mut" id="plcount"></span></div>
+  <div class="scroll pllist"><table id="pltable" class="pl"><thead><tr><th></th><th>現場</th><th>前回</th><th>点検の期限</th></tr></thead><tbody></tbody></table></div>
+  <div class="three"><label>訪問日<input id="plday" type="date" required></label><label>最初の訪問<input id="plfrom" type="time" value="09:00" required></label><label>車両<select id="plvan"></select></label></div>
+ </div>
+ <div id="plshow" hidden></div>
+ <p id="plerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn ghost" type="button" id="plback" hidden>選び直す</button><button class="btn" id="plgo">順番と時間を見る</button></div>
+</form></dialog>
+<dialog id="addlg" class="wide" aria-labelledby="adtitle">
+ <h2 id="adtitle">未手配をまとめて手配</h2>
+ <div id="adbody"></div>
+ <p id="aderr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" type="button" id="adgo">この内容で手配する</button></div>
+</dialog>
+<dialog id="jedlg" aria-labelledby="jetitle"><form id="jeform">
+ <h2 id="jetitle">作業を変更</h2>
+ <p class="mut" id="jesite"></p>
+ <label>内容<input id="jetext" maxlength="200" required></label>
+ <label>機器<select id="jeeq"></select></label>
+ <div id="jewhen"><label>訪問日<input id="jeday" type="date"></label>
+ <div class="two"><label>開始<input id="jefrom" type="time"></label><label>終了<input id="jeto" type="time"></label></div></div>
+ <p class="mut cap" id="jenote"></p>
+ <p id="jeerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn">保存</button></div>
+</form></dialog>
 <dialog id="confirm">
  <form method="dialog" id="cform">
   <h2 id="ctitle">確認</h2>
@@ -321,10 +381,42 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
   <label>あなたの確認の方法<select id="cmethod"><option value="" disabled selected>選んでください</option><option value="in_person">対面</option><option value="remote_video">ビデオ通話</option><option value="remote_phone">電話</option></select></label>
   <p class="mut" id="clate" hidden></p>
   <label class="chk"><input type="checkbox" id="cunlock"> 車両のロックを解除</label>
+  <label class="chk" hidden><input type="checkbox" id="ccoach"> 本人に指導した（指導記録に残す）</label>
   <div class="row end"><button value="cancel" class="btn ghost" type="button" id="ccancel">キャンセル</button><button class="btn" value="ok" id="cok">記録する</button></div>
  </form>
 </dialog>
 
+<dialog id="rpdlg" class="wide" aria-labelledby="rptitle">
+ <div class="ch"><h2 id="rptitle">日報の確認</h2><button class="btn ghost sm" type="button" data-close>閉じる</button></div>
+ <h3 class="railh rowh"><span>確認待ち　<small class="mut" id="rpwn"></small></span><button class="btn sm" type="button" id="rpall" hidden></button></h3>
+ <div class="scroll" id="rpwait"></div>
+ <h3 class="railh"><span>未提出（過去14日）　<small class="mut" id="rpmn"></small></span></h3>
+ <div class="scroll" id="rpmiss"></div>
+ <p id="rpmsg" class="mut" role="status"></p>
+</dialog>
+<dialog id="sedlg" aria-labelledby="setitle"><form id="seform">
+ <h2 id="setitle">現場を編集</h2>
+ <label>現場名<input id="sename" maxlength="100" placeholder="らーめん 銀杏" required></label>
+ <label>顧客コード<input id="secode" maxlength="50"></label>
+ <label>種類<input id="sekind" list="sekinds" maxlength="30" placeholder="飲食店"><datalist id="sekinds"></datalist></label>
+ <label>お客様名<input id="secust" maxlength="100"></label>
+ <label>住所<input id="seaddr" maxlength="200" placeholder="東京都品川区東大井5-18-11"></label>
+ <label>電話<input id="sephone" type="tel" maxlength="30"></label>
+ <label>営業時間<input id="sehours" maxlength="100"></label>
+ <label>現場メモ<textarea id="senote" rows="2" maxlength="500" placeholder="裏口から入る・駐車は2番"></textarea></label>
+ <label>点検の間隔（か月）<input id="semonths" type="number" min="1" max="24" required></label>
+ <p id="seerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="sesave">保存</button></div>
+</form></dialog>
+<dialog id="eqdlg" aria-labelledby="eqtitle"><form id="eqform">
+ <h2 id="eqtitle">機器を追加</h2>
+ <label>機器<input id="eqkind" maxlength="50" placeholder="製氷機" required></label>
+ <label>型式<input id="eqmodel" maxlength="50"></label>
+ <label>製造番号<input id="eqserial" maxlength="50"></label>
+ <label>設置日<input id="eqinst" type="date"></label>
+ <p id="eqerr" class="err" role="alert"></p>
+ <div class="row end"><button class="btn ghost" type="button" data-close>キャンセル</button><button class="btn" id="eqsave">追加</button></div>
+</form></dialog>
 <dialog id="fix">
  <form method="dialog" id="fform">
   <h2>記録の訂正</h2>
@@ -376,8 +468,8 @@ if (localStorage.getItem("kf.kiosk") === "1" && !new URLSearchParams(location.se
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=27"></script>
-<script src="demo/demo-mode.js?v=31"></script>
+<script src="demo/demo-mode.js?v=41"></script>
 <script src="applemap.js?v=27"></script>
-<script src="app.js?v=60"></script>
+<script src="app.js?v=70"></script>
 </body>
 </html>
